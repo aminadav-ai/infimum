@@ -292,9 +292,18 @@ fn perform_http_request(
         } else {
             format!("{authority}:80")
         };
-        let mut stream = TcpStream::connect(&addr).map_err(|_| ())?;
-        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(30)));
-        let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(10)));
+        let mut stream = if let Ok(sock) = addr.parse::<std::net::SocketAddr>() {
+            TcpStream::connect_timeout(&sock, std::time::Duration::from_secs(2)).map_err(|_| ())?
+        } else {
+            TcpStream::connect(&addr).map_err(|_| ())?
+        };
+        let read_secs = if path.starts_with("/agent/poll") || path.starts_with("/agent/cancel") {
+            5
+        } else {
+            15
+        };
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(read_secs)));
+        let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
 
         let mut req = format!(
             "{method} {path} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\nContent-Length: {}\r\n",

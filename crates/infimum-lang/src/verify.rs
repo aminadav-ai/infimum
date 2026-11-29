@@ -2405,6 +2405,9 @@ fn build_violation_diagnostic(
 fn smt_prelude(param_decls: &[String], extra_decls: &[String]) -> String {
     let mut s = String::new();
     s.push_str("(set-option :produce-models true)\n");
+    // Avoid Z3's default pb2bv/lia2card tactic blowup on 64-bit dec64 bounds (±9e18),
+    // which otherwise consumes >2M rlimit on trivial linear assertions (vs ~350 with `smt`).
+    s.push_str("(set-option :tactic.default_tactic smt)\n");
     // Truncated-toward-zero integer division & remainder matching Rust `i64` `/` and `%`
     s.push_str(
         "(define-fun ifm_div ((a Int) (b Int)) Int (ite (>= a 0) (ite (>= b 0) (div a b) (- (div a (- b)))) (ite (>= b 0) (- (div (- a) b)) (div (- a) (- b)))))\n",

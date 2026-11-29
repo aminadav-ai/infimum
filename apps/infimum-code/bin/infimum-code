@@ -52,10 +52,15 @@ READY_FILE="$(mktemp)"
 cleanup() {
   rm -f "$READY_FILE"
   if [[ -n "${AGENTD_PORT:-}" ]]; then
-    curl -sS -X POST -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:${AGENTD_PORT}/shutdown" >/dev/null 2>&1 || true
+    curl -sS --max-time 1 -X POST -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:${AGENTD_PORT}/shutdown" >/dev/null 2>&1 || true
   fi
   if [[ -n "${AGENTD_PID:-}" ]]; then
     kill "$AGENTD_PID" 2>/dev/null || true
+    for _ in 1 2 3 4; do
+      kill -0 "$AGENTD_PID" 2>/dev/null || break
+      sleep 0.15
+    done
+    kill -9 "$AGENTD_PID" 2>/dev/null || true
     wait "$AGENTD_PID" 2>/dev/null || true
   fi
 }

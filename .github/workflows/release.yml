@@ -127,7 +127,9 @@ jobs:
       matrix:
         include:
           - label: linux-x86_64
-            os: ubuntu-24.04
+            # Build Desktop IDE on Ubuntu 22.04 LTS (glibc 2.35) so .deb and .tar.gz
+            # run cleanly on Ubuntu 22.04, 24.04, Debian 12+, and newer distros.
+            os: ubuntu-22.04
             is_linux: true
             is_windows: false
           - label: macos-arm64

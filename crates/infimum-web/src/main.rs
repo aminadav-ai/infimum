@@ -327,6 +327,18 @@ impl InfimumWebApp {
         }
     }
 
+    fn begin_clean_exit(&mut self, event_loop: &ActiveEventLoop) {
+        self.dirty_frames = 0;
+        self.key_queue.clear();
+        if let Some(win) = &self.window {
+            win.set_visible(false);
+        }
+        // Explicitly destroy wgpu surface & device before releasing the Wayland window.
+        self.gpu = None;
+        self.window = None;
+        event_loop.exit();
+    }
+
     fn sync_ime_area(win: &Window) {
         let sf = win.scale_factor();
         let sz = win.inner_size();
@@ -440,10 +452,7 @@ impl ApplicationHandler for InfimumWebApp {
                     self.key_queue.push_back((0, KeySpecial::CloseRequest as i32));
                     self.mark_dirty_and_redraw(4);
                 } else {
-                    // Explicitly destroy wgpu surface & device before releasing the Wayland window.
-                    self.gpu = None;
-                    self.window = None;
-                    event_loop.exit();
+                    self.begin_clean_exit(event_loop);
                 }
             }
             WindowEvent::Focused(focused) => {
@@ -1170,9 +1179,7 @@ impl ApplicationHandler for InfimumWebApp {
                     }
                 }
                 if confirmed_exit {
-                    self.gpu = None;
-                    self.window = None;
-                    event_loop.exit();
+                    self.begin_clean_exit(event_loop);
                 }
             }
             _ => {}
@@ -1226,6 +1233,9 @@ impl ApplicationHandler for InfimumWebApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if event_loop.exiting() || self.window.is_none() {
+            return;
+        }
         let legacy_continuous = self.is_3d_app || self.pointer_locked || self.next_wakeup_ms < 0;
         let active_interaction = !self.key_queue.is_empty()
             || self.scroll_vel.abs() >= 0.4
@@ -1427,4 +1437,9 @@ fn main() {
         eprintln!("Event loop error: {e}");
         std::process::exit(1);
     }
+    // Explicitly release GPU/window and exit immediately so Linux clipboard/audio
+    // background threads (arboard/PipeWire) never stall process teardown.
+    app.gpu = None;
+    app.window = None;
+    std::process::exit(0);
 }
