@@ -704,6 +704,13 @@ mod tests {
             .unwrap();
         assert!(frame.prims.len() > 20, "Expected GPU primitives, got {}", frame.prims.len());
         assert!(frame.fuel_consumed > 0 && frame.fuel_consumed < FRAME_FUEL_BUDGET);
+        // Guard against std/text scratch buffer overflowing into hardware clip rects (SYS_CLIP_RECTS_WORD).
+        let c0 = frame.clips[0];
+        assert!(
+            c0.x0 == 0.0 && c0.y0 == 0.0 && c0.x1 >= 1200.0 && c0.y1 >= 700.0,
+            "Root clip rect 0 corrupted (black-screen regression): {:?}",
+            c0
+        );
     }
 
     #[test]

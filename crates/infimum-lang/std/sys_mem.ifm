@@ -13,7 +13,6 @@
 pub const SYS_CURSOR_KIND_WORD: i64 = 11;
 pub const SYS_PRIM_COUNT_WORD: i64 = 12;
 pub const SYS_SCRATCH_CURSOR_WORD: i64 = 16;
-pub const SYS_STR_SCRATCH_WORD: i64 = 17;
 pub const SYS_HOST_RET_WORD: i64 = 62;
 
 // --- Hardware Clip Rects: 16 x 4 words (words 64..127, byte offset 256) ---
@@ -55,6 +54,12 @@ pub const SYS_POINTER_LOCK_WORD: i64 = 195;
 pub const SYS_FONT_METRICS_FLAG_WORD: i64 = 256;
 pub const SYS_FONT_METRICS_TABLE_WORD: i64 = 257;
 pub const SYS_FONT_METRICS_BYTE_OFFSET: i64 = 1024;
+
+// --- Text / BiDi Codepoint Scratch Buffer (words 1024..1535, 512 words) ---
+// Safely separated from core registers (0..63), hardware clip rects (64..127),
+// Forma/Input mailboxes (128..223), font metrics (256..1023), and FrameScratch (4096+).
+pub const SYS_TEXT_SCRATCH_WORD: i64 = 1024;
+pub const SYS_TEXT_SCRATCH_CAP_WORDS: i64 = 512;
 
 // --- Per-Frame Scratch Bump Arena (words 4096..49151, ~176 KiB) ---
 pub const SYS_SCRATCH_BASE_WORD: i64 = 4096;
