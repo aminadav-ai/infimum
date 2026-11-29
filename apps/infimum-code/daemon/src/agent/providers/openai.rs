@@ -195,7 +195,7 @@ where
         let mut body = if is_last_step {
             req_messages.push(json!({
                 "role": "user",
-                "content": "Подведи краткий итог выполненных изменений и ответь пользователю на русском языке."
+                "content": "Summarize the completed changes concisely and reply to the user in the same language as their latest message."
             }));
             json!({
                 "model": model_id,

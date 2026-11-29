@@ -7,7 +7,7 @@
 use serde_json::{json, Value};
 
 pub const BRIDGE_SCHEMA_VERSION: u32 = 2;
-pub const SETTINGS_WIRE_FIELD_COUNT: usize = 7;
+pub const SETTINGS_WIRE_FIELD_COUNT: usize = 8;
 
 pub const ENDPOINT_SETTINGS: &str = "/settings";
 pub const ENDPOINT_AGENT_POLL: &str = "/agent/poll";
@@ -65,6 +65,7 @@ pub struct NativeSettings {
     pub dev_mode: bool,
     pub confirm_external_mutations: bool,
     pub turbo_mode: bool,
+    pub lang_id: i32,
 }
 
 impl Default for NativeSettings {
@@ -77,6 +78,7 @@ impl Default for NativeSettings {
             dev_mode: false,
             confirm_external_mutations: true,
             turbo_mode: false,
+            lang_id: 0,
         }
     }
 }
@@ -87,6 +89,7 @@ impl NativeSettings {
         self.font_scale_pct = self.font_scale_pct.clamp(80, 200);
         self.currency_id = self.currency_id.clamp(0, 2);
         self.model_idx = self.model_idx.clamp(0, 21);
+        self.lang_id = self.lang_id.clamp(0, 2);
         self
     }
 
@@ -100,6 +103,7 @@ impl NativeSettings {
             dev_mode: v.get("dev_mode").and_then(|x| x.as_bool()).or_else(|| v.get("dev_mode").and_then(|x| x.as_i64()).map(|n| n != 0)).unwrap_or(d.dev_mode),
             confirm_external_mutations: v.get("confirm_external_mutations").and_then(|x| x.as_bool()).or_else(|| v.get("confirm_external_mutations").and_then(|x| x.as_i64()).map(|n| n != 0)).unwrap_or(d.confirm_external_mutations),
             turbo_mode: v.get("turbo_mode").and_then(|x| x.as_bool()).or_else(|| v.get("turbo_mode").and_then(|x| x.as_i64()).map(|n| n != 0)).unwrap_or(d.turbo_mode),
+            lang_id: (v.get("lang_id").and_then(|x| x.as_i64()).unwrap_or(d.lang_id as i64) as i32).clamp(0, 2),
         }
     }
 
@@ -112,6 +116,7 @@ impl NativeSettings {
             dev_mode: v.get("dev_mode").and_then(|x| x.as_bool()).or_else(|| v.get("dev_mode").and_then(|x| x.as_i64()).map(|n| n != 0)).unwrap_or(prev.dev_mode),
             confirm_external_mutations: v.get("confirm_external_mutations").and_then(|x| x.as_bool()).or_else(|| v.get("confirm_external_mutations").and_then(|x| x.as_i64()).map(|n| n != 0)).unwrap_or(prev.confirm_external_mutations),
             turbo_mode: v.get("turbo_mode").and_then(|x| x.as_bool()).or_else(|| v.get("turbo_mode").and_then(|x| x.as_i64()).map(|n| n != 0)).unwrap_or(prev.turbo_mode),
+            lang_id: (v.get("lang_id").and_then(|x| x.as_i64()).unwrap_or(prev.lang_id as i64) as i32).clamp(0, 2),
         }
     }
 
@@ -124,6 +129,7 @@ impl NativeSettings {
             "dev_mode": self.dev_mode,
             "confirm_external_mutations": self.confirm_external_mutations,
             "turbo_mode": self.turbo_mode,
+            "lang_id": self.lang_id,
         })
     }
 
@@ -140,6 +146,7 @@ impl NativeSettings {
             dev_mode: nums.get(4).map(|&n| n != 0).unwrap_or(prev.dev_mode),
             confirm_external_mutations: nums.get(5).map(|&n| n != 0).unwrap_or(prev.confirm_external_mutations),
             turbo_mode: nums.get(6).map(|&n| n != 0).unwrap_or(prev.turbo_mode),
+            lang_id: nums.get(7).copied().unwrap_or(prev.lang_id).clamp(0, 2),
         }
     }
 
@@ -147,7 +154,7 @@ impl NativeSettings {
         if !found {
             return "0\n".to_string();
         }
-        format!("1 {} {} {} {} {} {} {}\n", self.theme, self.font_scale_pct, self.currency_id, self.model_idx, if dev_mode_effective { 1 } else { 0 }, if self.confirm_external_mutations { 1 } else { 0 }, if self.turbo_mode { 1 } else { 0 })
+        format!("1 {} {} {} {} {} {} {} {}\n", self.theme, self.font_scale_pct, self.currency_id, self.model_idx, if dev_mode_effective { 1 } else { 0 }, if self.confirm_external_mutations { 1 } else { 0 }, if self.turbo_mode { 1 } else { 0 }, self.lang_id)
     }
 }
 

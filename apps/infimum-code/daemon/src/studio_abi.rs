@@ -364,6 +364,14 @@ pub enum KeySpecial {
     CtrlEnd = 33,
     CtrlShiftHome = 34,
     CtrlShiftEnd = 35,
+    CtrlLeft = 36,
+    CtrlRight = 37,
+    CtrlShiftLeft = 38,
+    CtrlShiftRight = 39,
+    CtrlBackspace = 40,
+    CtrlDelete = 41,
+    CtrlZ = 42,
+    CtrlY = 43,
 }
 
 impl core::convert::TryFrom<i32> for KeySpecial {
@@ -399,6 +407,14 @@ impl core::convert::TryFrom<i32> for KeySpecial {
             33 => Ok(Self::CtrlEnd),
             34 => Ok(Self::CtrlShiftHome),
             35 => Ok(Self::CtrlShiftEnd),
+            36 => Ok(Self::CtrlLeft),
+            37 => Ok(Self::CtrlRight),
+            38 => Ok(Self::CtrlShiftLeft),
+            39 => Ok(Self::CtrlShiftRight),
+            40 => Ok(Self::CtrlBackspace),
+            41 => Ok(Self::CtrlDelete),
+            42 => Ok(Self::CtrlZ),
+            43 => Ok(Self::CtrlY),
             other => Err(other),
         }
     }
@@ -615,6 +631,36 @@ pub const STUDIO_MEM_DIFF_PATH_POOL_END: usize = STUDIO_MEM_DIFF_PATH_POOL_WORD 
 pub const STUDIO_MEM_LINK_PATH_TMP_WORD: usize = 5024638;
 pub const STUDIO_MEM_LINK_PATH_TMP_LEN: usize = 512;
 pub const STUDIO_MEM_LINK_PATH_TMP_END: usize = STUDIO_MEM_LINK_PATH_TMP_WORD + STUDIO_MEM_LINK_PATH_TMP_LEN;
+pub const STUDIO_MEM_LANG_ID_WORD: usize = 5025150;
+pub const STUDIO_MEM_IN_CLICK_TICK_WORD: usize = 5025151;
+pub const STUDIO_MEM_IN_CLICK_COUNT_WORD: usize = 5025152;
+pub const STUDIO_MEM_IN_CLICK_IDX_WORD: usize = 5025153;
+pub const STUDIO_MEM_MSG_CLICK_COUNT_WORD: usize = 5025154;
+pub const STUDIO_MEM_IN_EDIT_GEN_WORD: usize = 5025155;
+pub const STUDIO_MEM_IN_LINES_CACHE_GEN_WORD: usize = 5025156;
+pub const STUDIO_MEM_IN_LINES_CACHE_W_WORD: usize = 5025157;
+pub const STUDIO_MEM_IN_LINES_CACHE_SZ_WORD: usize = 5025158;
+pub const STUDIO_MEM_IN_LINES_CACHE_VAL_WORD: usize = 5025159;
+pub const STUDIO_MEM_UNDO_COUNT_WORD: usize = 5025160;
+pub const STUDIO_MEM_UNDO_POS_WORD: usize = 5025161;
+pub const STUDIO_MEM_UNDO_LAST_OP_WORD: usize = 5025162;
+pub const STUDIO_MEM_UNDO_LAST_TICK_WORD: usize = 5025163;
+pub const STUDIO_MEM_UNDO_POOL_HEAD_WORD: usize = 5025164;
+pub const STUDIO_MEM_UNDO_META_OFF_WORD: usize = 5025165;
+pub const STUDIO_MEM_UNDO_META_OFF_LEN: usize = 32;
+pub const STUDIO_MEM_UNDO_META_OFF_END: usize = STUDIO_MEM_UNDO_META_OFF_WORD + STUDIO_MEM_UNDO_META_OFF_LEN;
+pub const STUDIO_MEM_UNDO_META_LEN_WORD: usize = 5025197;
+pub const STUDIO_MEM_UNDO_META_LEN_LEN: usize = 32;
+pub const STUDIO_MEM_UNDO_META_LEN_END: usize = STUDIO_MEM_UNDO_META_LEN_WORD + STUDIO_MEM_UNDO_META_LEN_LEN;
+pub const STUDIO_MEM_UNDO_META_CUR_WORD: usize = 5025229;
+pub const STUDIO_MEM_UNDO_META_CUR_LEN: usize = 32;
+pub const STUDIO_MEM_UNDO_META_CUR_END: usize = STUDIO_MEM_UNDO_META_CUR_WORD + STUDIO_MEM_UNDO_META_CUR_LEN;
+pub const STUDIO_MEM_UNDO_META_ANC_WORD: usize = 5025261;
+pub const STUDIO_MEM_UNDO_META_ANC_LEN: usize = 32;
+pub const STUDIO_MEM_UNDO_META_ANC_END: usize = STUDIO_MEM_UNDO_META_ANC_WORD + STUDIO_MEM_UNDO_META_ANC_LEN;
+pub const STUDIO_MEM_UNDO_POOL_WORD: usize = 5025293;
+pub const STUDIO_MEM_UNDO_POOL_LEN: usize = 65536;
+pub const STUDIO_MEM_UNDO_POOL_END: usize = STUDIO_MEM_UNDO_POOL_WORD + STUDIO_MEM_UNDO_POOL_LEN;
 
 // Static compile-time proof of non-overlapping memory regions
 const _: () = assert!(STUDIO_MEM_TICK_WORD + 1 <= STUDIO_MEM_THEME_WORD);
@@ -752,3 +798,23 @@ const _: () = assert!(STUDIO_MEM_DIFF_STATUS_ARR_WORD + STUDIO_MEM_DIFF_STATUS_A
 const _: () = assert!(STUDIO_MEM_DIFF_ADDED_ARR_WORD + STUDIO_MEM_DIFF_ADDED_ARR_LEN <= STUDIO_MEM_DIFF_DELETED_ARR_WORD);
 const _: () = assert!(STUDIO_MEM_DIFF_DELETED_ARR_WORD + STUDIO_MEM_DIFF_DELETED_ARR_LEN <= STUDIO_MEM_DIFF_PATH_POOL_WORD);
 const _: () = assert!(STUDIO_MEM_DIFF_PATH_POOL_WORD + STUDIO_MEM_DIFF_PATH_POOL_LEN <= STUDIO_MEM_LINK_PATH_TMP_WORD);
+const _: () = assert!(STUDIO_MEM_LINK_PATH_TMP_WORD + STUDIO_MEM_LINK_PATH_TMP_LEN <= STUDIO_MEM_LANG_ID_WORD);
+const _: () = assert!(STUDIO_MEM_LANG_ID_WORD + 1 <= STUDIO_MEM_IN_CLICK_TICK_WORD);
+const _: () = assert!(STUDIO_MEM_IN_CLICK_TICK_WORD + 1 <= STUDIO_MEM_IN_CLICK_COUNT_WORD);
+const _: () = assert!(STUDIO_MEM_IN_CLICK_COUNT_WORD + 1 <= STUDIO_MEM_IN_CLICK_IDX_WORD);
+const _: () = assert!(STUDIO_MEM_IN_CLICK_IDX_WORD + 1 <= STUDIO_MEM_MSG_CLICK_COUNT_WORD);
+const _: () = assert!(STUDIO_MEM_MSG_CLICK_COUNT_WORD + 1 <= STUDIO_MEM_IN_EDIT_GEN_WORD);
+const _: () = assert!(STUDIO_MEM_IN_EDIT_GEN_WORD + 1 <= STUDIO_MEM_IN_LINES_CACHE_GEN_WORD);
+const _: () = assert!(STUDIO_MEM_IN_LINES_CACHE_GEN_WORD + 1 <= STUDIO_MEM_IN_LINES_CACHE_W_WORD);
+const _: () = assert!(STUDIO_MEM_IN_LINES_CACHE_W_WORD + 1 <= STUDIO_MEM_IN_LINES_CACHE_SZ_WORD);
+const _: () = assert!(STUDIO_MEM_IN_LINES_CACHE_SZ_WORD + 1 <= STUDIO_MEM_IN_LINES_CACHE_VAL_WORD);
+const _: () = assert!(STUDIO_MEM_IN_LINES_CACHE_VAL_WORD + 1 <= STUDIO_MEM_UNDO_COUNT_WORD);
+const _: () = assert!(STUDIO_MEM_UNDO_COUNT_WORD + 1 <= STUDIO_MEM_UNDO_POS_WORD);
+const _: () = assert!(STUDIO_MEM_UNDO_POS_WORD + 1 <= STUDIO_MEM_UNDO_LAST_OP_WORD);
+const _: () = assert!(STUDIO_MEM_UNDO_LAST_OP_WORD + 1 <= STUDIO_MEM_UNDO_LAST_TICK_WORD);
+const _: () = assert!(STUDIO_MEM_UNDO_LAST_TICK_WORD + 1 <= STUDIO_MEM_UNDO_POOL_HEAD_WORD);
+const _: () = assert!(STUDIO_MEM_UNDO_POOL_HEAD_WORD + 1 <= STUDIO_MEM_UNDO_META_OFF_WORD);
+const _: () = assert!(STUDIO_MEM_UNDO_META_OFF_WORD + STUDIO_MEM_UNDO_META_OFF_LEN <= STUDIO_MEM_UNDO_META_LEN_WORD);
+const _: () = assert!(STUDIO_MEM_UNDO_META_LEN_WORD + STUDIO_MEM_UNDO_META_LEN_LEN <= STUDIO_MEM_UNDO_META_CUR_WORD);
+const _: () = assert!(STUDIO_MEM_UNDO_META_CUR_WORD + STUDIO_MEM_UNDO_META_CUR_LEN <= STUDIO_MEM_UNDO_META_ANC_WORD);
+const _: () = assert!(STUDIO_MEM_UNDO_META_ANC_WORD + STUDIO_MEM_UNDO_META_ANC_LEN <= STUDIO_MEM_UNDO_POOL_WORD);

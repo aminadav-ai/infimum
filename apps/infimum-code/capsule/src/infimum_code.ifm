@@ -6,6 +6,7 @@
 // Runs natively on Vulkan/Wayland via `infimum-web` (0% Chromium, 0% HTML/CSS/JS).
 
 pub use "abi.ifm";
+use "i18n.ifm";
 use "primitives.ifm";
 use "theme.ifm";
 use "icons.ifm";
@@ -18,6 +19,233 @@ use "modals.ifm" as modals;
 use "file_viewer.ifm" as viewer;
 
 // --- Keyboard Dispatcher ---
+
+// Shared pure-memory composer editing handler (used by both `handle_keyboard` and `ifw_on_fast_key`).
+// Returns `true` if the key was completely handled without needing Net/modal logic.
+fn handle_composer_mem_key(key_char: i64, key_special: i64, in_max_w: i64, body_sz: i64) -[Mem]-> bool {
+  let mut handled = false;
+  if key_char >= ' ' {
+    clear_msg_sel();
+    input_insert_char(key_char);
+    handled = true;
+  }
+  match key_special {
+    KeySpecial::Backspace => {
+      clear_msg_sel();
+      if !input_delete_selection() {
+        let c = StudioMem.cursor_pos;
+        if c > 0 {
+          undo_checkpoint(2);
+          input_delete_range(c - 1, c);
+        }
+      }
+      handled = true;
+    },
+    KeySpecial::Delete => {
+      clear_msg_sel();
+      if !input_delete_selection() {
+        let c = StudioMem.cursor_pos;
+        if c < input_len() {
+          undo_checkpoint(2);
+          input_delete_range(c, c + 1);
+        }
+      }
+      handled = true;
+    },
+    KeySpecial::CtrlBackspace => {
+      clear_msg_sel();
+      input_delete_word_left();
+      handled = true;
+    },
+    KeySpecial::CtrlDelete => {
+      clear_msg_sel();
+      input_delete_word_right();
+      handled = true;
+    },
+    KeySpecial::CtrlZ => {
+      clear_msg_sel();
+      let _ = input_undo();
+      handled = true;
+    },
+    KeySpecial::CtrlY => {
+      clear_msg_sel();
+      let _ = input_redo();
+      handled = true;
+    },
+    KeySpecial::ShiftEnter => {
+      clear_msg_sel();
+      input_insert_char('\n');
+      handled = true;
+    },
+    KeySpecial::ArrowLeft => {
+      clear_msg_sel();
+      let nx = clamp_i64(StudioMem.cursor_pos - 1, 0, input_len());
+      StudioMem.cursor_pos = nx;
+      StudioMem.sel_anchor = nx;
+      StudioMem.in_follow_cursor = 1;
+      handled = true;
+    },
+    KeySpecial::ArrowRight => {
+      clear_msg_sel();
+      let nx = clamp_i64(StudioMem.cursor_pos + 1, 0, input_len());
+      StudioMem.cursor_pos = nx;
+      StudioMem.sel_anchor = nx;
+      StudioMem.in_follow_cursor = 1;
+      handled = true;
+    },
+    KeySpecial::CtrlLeft => {
+      clear_msg_sel();
+      input_move_word(-1, false);
+      handled = true;
+    },
+    KeySpecial::CtrlRight => {
+      clear_msg_sel();
+      input_move_word(1, false);
+      handled = true;
+    },
+    KeySpecial::CtrlShiftLeft => {
+      clear_msg_sel();
+      input_move_word(-1, true);
+      handled = true;
+    },
+    KeySpecial::CtrlShiftRight => {
+      clear_msg_sel();
+      input_move_word(1, true);
+      handled = true;
+    },
+    KeySpecial::CtrlHome => {
+      clear_msg_sel();
+      StudioMem.cursor_pos = 0;
+      StudioMem.sel_anchor = 0;
+      StudioMem.in_follow_cursor = 1;
+      handled = true;
+    },
+    KeySpecial::CtrlEnd => {
+      clear_msg_sel();
+      let l = input_len();
+      StudioMem.cursor_pos = l;
+      StudioMem.sel_anchor = l;
+      StudioMem.in_follow_cursor = 1;
+      handled = true;
+    },
+    KeySpecial::CtrlA => {
+      let mp_a = StudioMem.msg_sel_ptr;
+      if mp_a > 0 {
+        StudioMem.msg_sel_anchor = 0;
+        StudioMem.msg_sel_focus = clamp_i64(buf_len(mp_a, MAX_MSG_CHARS), 0, MAX_MSG_CHARS);
+      } else {
+        StudioMem.sel_anchor = 0;
+        StudioMem.cursor_pos = input_len();
+      }
+      handled = true;
+    },
+    KeySpecial::CtrlX => {
+      input_delete_selection();
+      handled = true;
+    },
+    KeySpecial::ShiftLeft => {
+      clear_msg_sel();
+      StudioMem.cursor_pos = clamp_i64(StudioMem.cursor_pos - 1, 0, input_len());
+      StudioMem.in_follow_cursor = 1;
+      handled = true;
+    },
+    KeySpecial::ShiftRight => {
+      clear_msg_sel();
+      StudioMem.cursor_pos = clamp_i64(StudioMem.cursor_pos + 1, 0, input_len());
+      StudioMem.in_follow_cursor = 1;
+      handled = true;
+    },
+    KeySpecial::CtrlShiftHome => {
+      clear_msg_sel();
+      StudioMem.cursor_pos = 0;
+      StudioMem.in_follow_cursor = 1;
+      handled = true;
+    },
+    KeySpecial::CtrlShiftEnd => {
+      clear_msg_sel();
+      StudioMem.cursor_pos = input_len();
+      StudioMem.in_follow_cursor = 1;
+      handled = true;
+    },
+    KeySpecial::ArrowUp => {
+      if in_max_w > 40 {
+        clear_msg_sel();
+        input_move_vertical(-1, in_max_w, body_sz, body_sz + 6, false);
+        handled = true;
+      }
+    },
+    KeySpecial::ArrowDown => {
+      if in_max_w > 40 {
+        clear_msg_sel();
+        input_move_vertical(1, in_max_w, body_sz, body_sz + 6, false);
+        handled = true;
+      }
+    },
+    KeySpecial::ShiftUp => {
+      if in_max_w > 40 {
+        clear_msg_sel();
+        input_move_vertical(-1, in_max_w, body_sz, body_sz + 6, true);
+        handled = true;
+      }
+    },
+    KeySpecial::ShiftDown => {
+      if in_max_w > 40 {
+        clear_msg_sel();
+        input_move_vertical(1, in_max_w, body_sz, body_sz + 6, true);
+        handled = true;
+      }
+    },
+    KeySpecial::Home => {
+      if in_max_w > 40 {
+        clear_msg_sel();
+        input_move_line_edge(false, in_max_w, body_sz, false);
+        handled = true;
+      }
+    },
+    KeySpecial::End => {
+      if in_max_w > 40 {
+        clear_msg_sel();
+        input_move_line_edge(true, in_max_w, body_sz, false);
+        handled = true;
+      }
+    },
+    KeySpecial::ShiftHome => {
+      if in_max_w > 40 {
+        clear_msg_sel();
+        input_move_line_edge(false, in_max_w, body_sz, true);
+        handled = true;
+      }
+    },
+    KeySpecial::ShiftEnd => {
+      if in_max_w > 40 {
+        clear_msg_sel();
+        input_move_line_edge(true, in_max_w, body_sz, true);
+        handled = true;
+      }
+    },
+    _ => {},
+  }
+  handled
+}
+
+// Fast-path input hook called by `infimum-web` to drain buffered typing/arrow/backspace events
+// instantaneously without running a full UI layout pass for every single key repeat.
+export fn ifw_on_fast_key(key_char: i64, key_special: i64) -[Mem]-> i64 {
+  let blocked = StudioMem.settings_open != 0
+    || StudioMem.confirm_del_kind != 0
+    || StudioMem.approval_id != 0
+    || StudioMem.ctx_open != 0
+    || StudioMem.img_preview_idx >= 0
+    || StudioMem.file_view_open != 0
+    || StudioMem.model_dd_open != 0;
+  if blocked {
+    0
+  } else {
+    let mw = StudioMem.in_lines_cache_w;
+    let sz = if StudioMem.in_lines_cache_sz >= 10 { StudioMem.in_lines_cache_sz } else { sf(15) };
+    if handle_composer_mem_key(key_char, key_special, mw, sz) { 1 } else { 0 }
+  }
+}
 
 fn handle_keyboard(key_char: i64, key_special: i64) -[Mem, Net]-> unit {
   if StudioMem.approval_id > 0 {
@@ -41,99 +269,20 @@ fn handle_keyboard(key_char: i64, key_special: i64) -[Mem, Net]-> unit {
       forma_set_focus(0);
     }
   } else {
-    if key_char >= ' ' {
-      clear_msg_sel();
-      input_insert_char(key_char);
-    }
-    match key_special {
-      KeySpecial::Backspace => {
-        clear_msg_sel();
-        if !input_delete_selection() {
-          let c = StudioMem.cursor_pos;
-          if c > 0 { input_delete_range(c - 1, c); }
-        }
-      },
-      KeySpecial::Delete => {
-        clear_msg_sel();
-        if !input_delete_selection() {
-          let c = StudioMem.cursor_pos;
-          if c < input_len() { input_delete_range(c, c + 1); }
-        }
-      },
-      KeySpecial::ShiftEnter => {
-        clear_msg_sel();
-        input_insert_char('\n');
-      },
-      KeySpecial::Enter => {
-        clear_msg_sel();
-        start_gemini_async();
-      },
-      KeySpecial::Escape => {
-        if StudioMem.model_dd_open == 0 && StudioMem.cur_dd_open == 0 && StudioMem.ctx_open == 0 {
+    let handled = handle_composer_mem_key(key_char, key_special, 0, sf(15));
+    if !handled {
+      match key_special {
+        KeySpecial::Enter => {
           clear_msg_sel();
-        }
-      },
-      KeySpecial::ArrowLeft => {
-        clear_msg_sel();
-        let nx = clamp_i64(StudioMem.cursor_pos - 1, 0, input_len());
-        StudioMem.cursor_pos = nx;
-        StudioMem.sel_anchor = nx;
-        StudioMem.in_follow_cursor = 1;
-      },
-      KeySpecial::ArrowRight => {
-        clear_msg_sel();
-        let nx = clamp_i64(StudioMem.cursor_pos + 1, 0, input_len());
-        StudioMem.cursor_pos = nx;
-        StudioMem.sel_anchor = nx;
-        StudioMem.in_follow_cursor = 1;
-      },
-      KeySpecial::CtrlHome => {
-        clear_msg_sel();
-        StudioMem.cursor_pos = 0;
-        StudioMem.sel_anchor = 0;
-        StudioMem.in_follow_cursor = 1;
-      },
-      KeySpecial::CtrlEnd => {
-        clear_msg_sel();
-        let l = input_len();
-        StudioMem.cursor_pos = l;
-        StudioMem.sel_anchor = l;
-        StudioMem.in_follow_cursor = 1;
-      },
-      KeySpecial::CtrlA => {
-        let mp_a = StudioMem.msg_sel_ptr;
-        if mp_a > 0 {
-          StudioMem.msg_sel_anchor = 0;
-          StudioMem.msg_sel_focus = clamp_i64(buf_len(mp_a, MAX_MSG_CHARS), 0, MAX_MSG_CHARS);
-        } else {
-          StudioMem.sel_anchor = 0;
-          StudioMem.cursor_pos = input_len();
-        }
-      },
-      KeySpecial::CtrlX => {
-        input_delete_selection();
-      },
-      KeySpecial::ShiftLeft => {
-        clear_msg_sel();
-        StudioMem.cursor_pos = clamp_i64(StudioMem.cursor_pos - 1, 0, input_len());
-        StudioMem.in_follow_cursor = 1;
-      },
-      KeySpecial::ShiftRight => {
-        clear_msg_sel();
-        StudioMem.cursor_pos = clamp_i64(StudioMem.cursor_pos + 1, 0, input_len());
-        StudioMem.in_follow_cursor = 1;
-      },
-      KeySpecial::CtrlShiftHome => {
-        clear_msg_sel();
-        StudioMem.cursor_pos = 0;
-        StudioMem.in_follow_cursor = 1;
-      },
-      KeySpecial::CtrlShiftEnd => {
-        clear_msg_sel();
-        StudioMem.cursor_pos = input_len();
-        StudioMem.in_follow_cursor = 1;
-      },
-      _ => {},
+          start_gemini_async();
+        },
+        KeySpecial::Escape => {
+          if StudioMem.model_dd_open == 0 && StudioMem.cur_dd_open == 0 && StudioMem.ctx_open == 0 {
+            clear_msg_sel();
+          }
+        },
+        _ => {},
+      }
     }
   }
 }
@@ -183,6 +332,17 @@ export fn init_app(_seed: i64, _vw: i64, _vh: i64) -[Mem, Gpu, Net]-> i64 {
   StudioMem.approval_loaded_id = 0;
   StudioMem.confirm_external_mutations = 1;
   StudioMem.turbo_mode = 0;
+  StudioMem.lang_id = 0;
+  StudioMem.in_click_tick = 0;
+  StudioMem.in_click_count = 0;
+  StudioMem.in_click_idx = 0;
+  StudioMem.msg_click_count = 0;
+  StudioMem.in_edit_gen = 1;
+  StudioMem.in_lines_cache_w = 0;
+  StudioMem.in_lines_cache_sz = 0;
+  StudioMem.in_lines_cache_gen = 0;
+  StudioMem.in_lines_cache_val = 1;
+  undo_clear();
   buf_clear(StudioMem::agent_status_buf);
   buf_clear(StudioMem::active_hdr_buf);
   reset_messages();
@@ -203,7 +363,7 @@ export fn init_app(_seed: i64, _vw: i64, _vh: i64) -[Mem, Gpu, Net]-> i64 {
   scratch_reset();
   let welcome_ptr = scratch_alloc(512);
   if welcome_ptr >= 0 {
-    buf_set_str(welcome_ptr, 500, "Добро пожаловать в **Infimum Code v3.1** (`.ifw`)! Нажмите **+** рядом с «ПРОЕКТЫ» слева, чтобы добавить рабочую папку. Агент и терминал изолированы строго внутри выбранной папки.");
+    buf_set_str(welcome_ptr, 500, tr_welcome_msg());
     append_message(1, welcome_ptr, 0, 0, 0);
   }
   StudioMem.auto_scroll_bottom = 0;

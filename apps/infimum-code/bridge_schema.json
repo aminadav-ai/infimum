@@ -64,6 +64,15 @@
       "max": 1,
       "capsule_field": "turbo_mode",
       "json_key": "turbo_mode"
+    },
+    {
+      "name": "lang_id",
+      "type": "i32",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "capsule_field": "lang_id",
+      "json_key": "lang_id"
     }
   ],
   "endpoints": {

@@ -1194,20 +1194,24 @@ pub fn handle_request(
                     obj.insert("turbo_mode".to_string(), json!(effective_turbo));
                 }
                 (200, "OK", out)
-            } else if ctx.policy.dev_mode || ctx.policy.turbo_mode {
-                let mut out = crate::bridge_gen::NativeSettings::default().to_json();
+            } else {
+                let defaults = crate::bridge_gen::NativeSettings {
+                    lang_id: agent::detect_system_lang_id(),
+                    ..Default::default()
+                };
+                let mut out = defaults.to_json();
                 if let Some(obj) = out.as_object_mut() {
                     obj.insert("ok".to_string(), json!(true));
                     obj.insert("found".to_string(), json!(true));
-                    obj.insert("dev_mode".to_string(), json!(true));
+                    if ctx.policy.dev_mode || ctx.policy.turbo_mode {
+                        obj.insert("dev_mode".to_string(), json!(true));
+                    }
                     if ctx.policy.turbo_mode {
                         obj.insert("turbo_mode".to_string(), json!(true));
                         obj.insert("confirm_external_mutations".to_string(), json!(false));
                     }
                 }
                 (200, "OK", out)
-            } else {
-                (200, "OK", json!({ "ok": true, "found": false }))
             }
         }
         ("PUT", "/settings") => {

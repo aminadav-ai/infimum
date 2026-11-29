@@ -22,7 +22,7 @@ pub use conversations::{
     active_conv_cell, active_conv_header, add_pending_image, clean_antigravity_user_text,
     clear_pending_images, has_pending_images, import_antigravity_session_dir,
     list_antigravity_sessions, list_saved_conversations, load_conversation_from_path,
-    load_native_settings, pending_images_meta, remove_pending_image, save_active_conversation,
+    detect_system_lang_id, load_native_settings, pending_images_meta, remove_pending_image, save_active_conversation,
     save_native_settings, set_loaded_conv_gpu_images, start_new_conversation,
     take_loaded_conv_gpu_images, take_pending_images, ActiveConversation, AttachedImage,
     ConvMessage, NativeSettings,

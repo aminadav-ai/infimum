@@ -5,6 +5,7 @@
 // interactive shell-command kill button, and collapsible per-message timeline bar.
 
 use "abi.ifm";
+use "i18n.ifm";
 use "primitives.ifm";
 use "theme.ifm";
 use "icons.ifm";
@@ -22,13 +23,8 @@ pub const TL_THOUGHT_STEP_MAX_LINES: i64 = 14;
 pub const TL_DETAIL_MAX_LINES: i64 = 2;
 pub const TL_TAIL_MAX_LINES: i64 = 4;
 
-pub fn tl_steps_word(n: i64) -> str {
-  let m100 = n % 100;
-  let m10 = n % 10;
-  if m100 >= 11 && m100 <= 14 { " действий" }
-  else if m10 == 1 { " действие" }
-  else if m10 >= 2 && m10 <= 4 { " действия" }
-  else { " действий" }
+pub fn tl_steps_word(n: i64) -[Mem]-> str {
+  tr_actions_suffix(n)
 }
 
 pub fn tl_col_amber(th: i64) -> i64 {
@@ -235,7 +231,7 @@ pub fn tl_body_layout(
         if draw && cy + th_box_h >= vis_y0 && cy <= vis_y1 {
           ui_rect(x, cy, safe_w, th_box_h, 6, 1, 0, tl_col_thought_bg(th), col_border(th), clip);
           ui_rect(x, cy + 2, 3, clamp_i64(th_box_h - 4, 4, 400), 2, 0, 0, col_accent(), 0, clip);
-          ui_text(th_tx, cy + 6, "Мысли модели", sm_sz, 1, col_accent(), clip);
+          ui_text(th_tx, cy + 6, t3("Model thoughts", "Мысли модели", "模型思考"), sm_sz, 1, col_accent(), clip);
           let _ = tl_wrapped_text(
             true, th_tx, th_text_y, thought_ptr, TL_MAX_THOUGHT_CHARS, th_tw,
             sm_sz, sm_lh, 0, col_muted(th), clip, TL_THOUGHT_MAX_LINES, vis_y0, vis_y1
@@ -251,8 +247,6 @@ pub fn tl_body_layout(
       let icon_cx = x + 10;
       let content_x = x + 26;
       let content_w = clamp_i64(safe_w - 30, 100, 1160);
-      let dur_col_w = sf(54);
-      let title_max_w = clamp_i64(content_w - dur_col_w - 8, 60, 1080);
       let mut prev_icon_y = 0;
       let mut si = 0;
 
@@ -297,10 +291,11 @@ pub fn tl_body_layout(
               STEP_STATUS_CANCELLED => tl_col_amber(th),
               _ => col_text(th),
             };
-            tl_emit_clipped_line(content_x, step_y, title_ptr, TL_MAX_TITLE_CHARS, title_max_w, body_sz, 1, title_col, clip);
-            let dur_x = x + safe_w - dur_col_w;
-            let dw = fmt_fixed_1(dur_x, step_y + 1, st_dur, sm_sz, 2, col_muted(th), clip);
-            ui_text(dur_x + dw, step_y + 1, " с", sm_sz, 0, col_muted(th), clip);
+            let dur_w = fmt_dur_loc_width(st_dur, sm_sz);
+            let step_title_max_w = clamp_i64(content_w - dur_w - 14, 60, 1080);
+            tl_emit_clipped_line(content_x, step_y, title_ptr, TL_MAX_TITLE_CHARS, step_title_max_w, body_sz, 1, title_col, clip);
+            let dur_x = x + safe_w - dur_w - 4;
+            let _ = fmt_dur_loc(dur_x, step_y + 1, st_dur, sm_sz, col_muted(th), col_muted(th), clip);
           }
         }
         cy += body_lh;
@@ -394,36 +389,40 @@ pub fn draw_timeline_card(
     let badge_y = cy + (hdr_h - badge_h) / 2;
     let mut right_x = col_x + col_w - 12;
 
-    // 1. Live timer badge (M мин S с when >= 60s)
+    // 1. Live timer badge
     let elapsed = if has_blob {
       clamp_i64(hdr[3], 0, 999999)
     } else {
       clamp_i64(StudioMem.async_elapsed_tenths, 0, 999999)
     };
-    let timer_w = clamp_i64(fmt_duration_width(elapsed, sm_sz) + 18, 54, 220);
+    let timer_w = clamp_i64(fmt_dur_loc_width(elapsed, sm_sz) + 18, 54, 220);
     right_x -= timer_w;
     ui_rect(right_x, badge_y, timer_w, badge_h, 6, 1, 0, col_surf2(th), col_border(th), ClipId::Feed);
-    fmt_duration(right_x + 9, badge_y + (badge_h - sm_sz) / 2, elapsed, sm_sz, col_text(th), col_muted(th), ClipId::Feed);
+    fmt_dur_loc(right_x + 9, badge_y + (badge_h - sm_sz) / 2, elapsed, sm_sz, col_text(th), col_muted(th), ClipId::Feed);
 
-    // 2. Round badge ("Раунд X/Y")
+    // 2. Round badge ("Round X/Y")
     if has_blob {
       let round_v = clamp_i64(hdr[1], 1, 99);
       let max_r = clamp_i64(hdr[2], 1, 99);
-      let step_txt_w = ui_fmt_width("Раунд {round_v}/{max_r}", sm_sz, 0);
+      let rnd_lbl = t3("Round ", "Раунд ", "轮次 ");
+      let step_txt_w = ui_text_width(rnd_lbl, sm_sz, 0) + ui_fmt_width("{round_v}/{max_r}", sm_sz, 0);
       let step_w = clamp_i64(step_txt_w + 18, 68, 220);
       right_x -= step_w + 6;
       ui_rect(right_x, badge_y, step_w, badge_h, 6, 1, 0, col_surf2(th), col_border(th), ClipId::Feed);
-      ui_fmt(right_x + 9, badge_y + (badge_h - sm_sz) / 2, "Раунд {round_v}/{max_r}", sm_sz, 0, col_text(th), ClipId::Feed);
+      let rw_pre = ui_text(right_x + 9, badge_y + (badge_h - sm_sz) / 2, rnd_lbl, sm_sz, 0, col_text(th), ClipId::Feed);
+      ui_fmt(right_x + 9 + rw_pre, badge_y + (badge_h - sm_sz) / 2, "{round_v}/{max_r}", sm_sz, 0, col_text(th), ClipId::Feed);
     }
 
-    // 3. Red interactive "Прервать команду" button when shell command is active
+    // 3. Red interactive "Stop command" button when shell command is active
     let has_running_cmd = has_blob && hdr[4] == 1;
     if has_running_cmd {
       let killing = StudioMem.live_cmd_killing == 1;
+      let killing_lbl = t3("Stopping...", "Прерываю...", "正在中止...");
+      let kill_lbl = t3("Stop command", "Прервать команду", "中止命令");
       let kill_w = if killing {
-        clamp_i64(ui_text_width("Прерываю...", sm_sz, 0) + 20, 86, 220)
+        clamp_i64(ui_text_width(killing_lbl, sm_sz, 0) + 20, 86, 220)
       } else {
-        clamp_i64(ui_text_width("Прервать команду", sm_sz, 1) + 34, 136, 300)
+        clamp_i64(ui_text_width(kill_lbl, sm_sz, 1) + 34, 118, 300)
       };
       right_x -= kill_w + 6;
       let kill_hov = !killing && can_interact && point_in_rect(mx, my, right_x, badge_y, kill_w, badge_h);
@@ -436,13 +435,13 @@ pub fn draw_timeline_card(
       }
       if killing {
         ui_rect(right_x, badge_y, kill_w, badge_h, 6, 1, 0, col_surf2(th), col_border(th), ClipId::Feed);
-        ui_text(right_x + 10, badge_y + (badge_h - sm_sz) / 2, "Прерываю...", sm_sz, 0, col_muted(th), ClipId::Feed);
+        ui_text(right_x + 10, badge_y + (badge_h - sm_sz) / 2, killing_lbl, sm_sz, 0, col_muted(th), ClipId::Feed);
       } else {
         let k_bg = if kill_hov { col_red() } else { tl_col_kill_bg(th) };
         let k_fg = if kill_hov { pack_rgba(255, 255, 255, 255) } else { col_red() };
         ui_rect(right_x, badge_y, kill_w, badge_h, 6, 1, 0, k_bg, col_red(), ClipId::Feed);
         icon_close(right_x + 12, badge_y + badge_h / 2, 3, k_fg, ClipId::Feed);
-        ui_text(right_x + 22, badge_y + (badge_h - sm_sz) / 2, "Прервать команду", sm_sz, 1, k_fg, ClipId::Feed);
+        ui_text(right_x + 22, badge_y + (badge_h - sm_sz) / 2, kill_lbl, sm_sz, 1, k_fg, ClipId::Feed);
       }
     }
 
@@ -453,7 +452,7 @@ pub fn draw_timeline_card(
     if buf_len(StudioMem::agent_status_buf, 200) > 0 {
       tl_emit_clipped_line(st_x, st_y, StudioMem::agent_status_buf, 200, st_max_w, hdr_sz, 1, col_accent(), ClipId::Feed);
     } else {
-      ui_text(st_x, st_y, "Думаю...", hdr_sz, 1, col_accent(), ClipId::Feed);
+      ui_text(st_x, st_y, t3("Thinking...", "Думаю...", "思考中..."), hdr_sz, 1, col_accent(), ClipId::Feed);
     }
 
     // Body (thoughts + step list) + bottom live summary footer
@@ -475,11 +474,12 @@ pub fn draw_timeline_card(
         let round_f = clamp_i64(hdr[1], 1, 99);
         let max_rf = clamp_i64(hdr[2], 1, 99);
         let mut fx = col_x + 28;
-        fx += ui_text(fx, fy_t, "Ход работы: ", sm_sz, 1, col_text(th), ClipId::Feed);
+        fx += ui_text(fx, fy_t, t3("Activity: ", "Ход работы: ", "执行过程："), sm_sz, 1, col_text(th), ClipId::Feed);
         fx += ui_int(fx, fy_t, tot_st, sm_sz, 2, col_accent(), ClipId::Feed);
         fx += ui_text(fx, fy_t, tl_steps_word(tot_st), sm_sz, 0, col_muted(th), ClipId::Feed);
-        fx += ui_fmt(fx, fy_t, " • Раунд {round_f}/{max_rf} • ", sm_sz, 0, col_muted(th), ClipId::Feed);
-        fmt_duration(fx, fy_t, elapsed, sm_sz, col_text(th), col_muted(th), ClipId::Feed);
+        fx += ui_text(fx, fy_t, t3(" • Round ", " • Раунд ", " • 轮次 "), sm_sz, 0, col_muted(th), ClipId::Feed);
+        fx += ui_fmt(fx, fy_t, "{round_f}/{max_rf} • ", sm_sz, 0, col_muted(th), ClipId::Feed);
+        fmt_dur_loc(fx, fy_t, elapsed, sm_sz, col_text(th), col_muted(th), ClipId::Feed);
       }
     }
   }
@@ -508,18 +508,20 @@ pub fn tl_draw_summary_left_slot(rx: i64, ry: i64, _rw: i64, rh: i64, _clip_id: 
     let el_t = clamp_i64(tl_hdr[3], 0, 999999);
     let ty = ry + (rh - sm_sz) / 2;
     let mut lx = rx + 18;
-    lx += ui_text(lx, ty, "Ход работы: ", sm_sz, 1, col_text(th), ClipId::Feed);
+    lx += ui_text(lx, ty, t3("Activity: ", "Ход работы: ", "执行过程："), sm_sz, 1, col_text(th), ClipId::Feed);
     if total_steps > 0 {
       lx += ui_int(lx, ty, total_steps, sm_sz, 2, col_accent(), ClipId::Feed);
       lx += ui_text(lx, ty, tl_steps_word(total_steps), sm_sz, 0, col_muted(th), ClipId::Feed);
       if total_steps > enc_steps {
-        lx += ui_fmt(lx, ty, " (посл. {enc_steps})", sm_sz, 0, col_muted(th), ClipId::Feed);
+        lx += ui_text(lx, ty, t3(" (last ", " (посл. ", " (最近 "), sm_sz, 0, col_muted(th), ClipId::Feed);
+        lx += ui_int(lx, ty, enc_steps, sm_sz, 0, col_muted(th), ClipId::Feed);
+        lx += ui_text(lx, ty, ")", sm_sz, 0, col_muted(th), ClipId::Feed);
       }
     } else {
-      lx += ui_text(lx, ty, "мысли", sm_sz, 0, col_muted(th), ClipId::Feed);
+      lx += ui_text(lx, ty, t3("thoughts", "мысли", "思考"), sm_sz, 0, col_muted(th), ClipId::Feed);
     }
-    lx += ui_text(lx, ty, " за ", sm_sz, 0, col_muted(th), ClipId::Feed);
-    fmt_duration(lx, ty, el_t, sm_sz, col_text(th), col_muted(th), ClipId::Feed);
+    lx += ui_text(lx, ty, t3(" in ", " за ", " · "), sm_sz, 0, col_muted(th), ClipId::Feed);
+    fmt_dur_loc(lx, ty, el_t, sm_sz, col_text(th), col_muted(th), ClipId::Feed);
   }
 }
 
@@ -553,7 +555,11 @@ pub fn tl_draw_msg_summary_bar(
     StudioMem.tl_bar_exp = if is_exp { 1 } else { 0 };
     StudioMem.tl_bar_hov = if hov { 1 } else { 0 };
     StudioMem.tl_bar_sm_sz = clamp_i64(sm_sz, 8, 24);
-    let hint_lbl = if is_exp { "свернуть" } else { "развернуть" };
+    let hint_lbl = if is_exp {
+      t3("collapse", "свернуть", "收起")
+    } else {
+      t3("expand", "развернуть", "展开")
+    };
     let hint_col = if hov { col_accent() } else { col_muted(th) };
     let hint_vis = row_y >= vis_y0 && row_y + bar_h <= vis_y1;
     let bw = clamp_i64(bar_w, 180, 1400);

@@ -70,6 +70,14 @@ pub enum KeySpecial {
   CtrlEnd = 33,
   CtrlShiftHome = 34,
   CtrlShiftEnd = 35,
+  CtrlLeft = 36,
+  CtrlRight = 37,
+  CtrlShiftLeft = 38,
+  CtrlShiftRight = 39,
+  CtrlBackspace = 40,
+  CtrlDelete = 41,
+  CtrlZ = 42,
+  CtrlY = 43,
 }
 
 pub fn keys_held_mask() -[Mem]-> i64 {

@@ -165,11 +165,36 @@ pub(super) fn native_settings_path() -> Option<PathBuf> {
 
 pub use crate::bridge_gen::NativeSettings;
 
+/// Detect default UI language from OS locale:
+/// 0 = English, 1 = Russian (ru*), 2 = Chinese (zh*).
+pub fn detect_system_lang_id() -> i32 {
+    for var in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
+        if let Ok(val) = std::env::var(var) {
+            let lower = val.trim().to_ascii_lowercase();
+            if lower.is_empty() || lower == "c" || lower == "posix" {
+                continue;
+            }
+            if lower.starts_with("ru") {
+                return 1;
+            }
+            if lower.starts_with("zh") {
+                return 2;
+            }
+            return 0;
+        }
+    }
+    0
+}
+
 pub fn load_native_settings() -> Option<NativeSettings> {
     let p = native_settings_path()?;
     let raw = fs::read_to_string(&p).ok()?;
     let v = serde_json::from_str::<Value>(&raw).ok()?;
-    Some(NativeSettings::from_json(&v))
+    let mut s = NativeSettings::from_json(&v);
+    if v.get("lang_id").is_none() {
+        s.lang_id = detect_system_lang_id();
+    }
+    Some(s)
 }
 
 pub fn save_native_settings(s: NativeSettings) -> bool {

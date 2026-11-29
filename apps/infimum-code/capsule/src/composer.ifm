@@ -5,6 +5,7 @@
 // Scroll clip #2, image preview strip, vector icons, and deferred Overlay model picker).
 
 use "abi.ifm";
+use "i18n.ifm";
 use "primitives.ifm";
 use "theme.ifm";
 use "icons.ifm";
@@ -217,9 +218,28 @@ pub fn draw_composer_editor(rx: i64, ry: i64, rw: i64, rh: i64, clip_id: i64) -[
     if m_clicked == 1 {
       clear_msg_sel();
       let idx = hit_input_index_2d(mx, my, tx, ty, in_max_w, tsz, in_lh);
-      StudioMem.cursor_pos = idx;
-      StudioMem.sel_anchor = idx;
-      StudioMem.mouse_selecting = 1;
+      let same_spot = (tick - StudioMem.in_click_tick) <= 26
+        && abs_i64(idx - StudioMem.in_click_idx) <= 2;
+      if same_spot && StudioMem.in_click_count == 1 {
+        StudioMem.in_click_count = 2;
+        StudioMem.in_click_tick = tick;
+        StudioMem.in_click_idx = idx;
+        input_select_word_at(idx);
+        StudioMem.mouse_selecting = 0;
+      } else if same_spot && StudioMem.in_click_count >= 2 {
+        StudioMem.in_click_count = 3;
+        StudioMem.in_click_tick = tick;
+        StudioMem.in_click_idx = idx;
+        input_select_paragraph_at(idx);
+        StudioMem.mouse_selecting = 0;
+      } else {
+        StudioMem.in_click_count = 1;
+        StudioMem.in_click_tick = tick;
+        StudioMem.in_click_idx = idx;
+        StudioMem.cursor_pos = idx;
+        StudioMem.sel_anchor = idx;
+        StudioMem.mouse_selecting = 1;
+      }
     }
   }
   if m_down == 1 && StudioMem.mouse_selecting == 1 {
@@ -228,47 +248,21 @@ pub fn draw_composer_editor(rx: i64, ry: i64, rw: i64, rh: i64, clip_id: i64) -[
     StudioMem.mouse_selecting = 0;
   }
 
-  let mut cur_px = tx;
-  let mut cur_py = ty;
+  let show_caret = (tick / 28) % 2 == 0 && modal_none;
   if ilen == 0 {
-    let ph = if has_img {
-      "Добавьте комментарий к изображению или нажмите Enter..."
-    } else {
-      "Спросите что угодно по-русски... (Enter — отправить, Ctrl+V — скриншот)"
-    };
+    let ph = tr_composer_placeholder(has_img);
     ui_text(tx, ry + 6, ph, ui_sz, 0, col_muted(th), clip_id);
-  } else {
-    let mut cx = tx;
-    let mut cy = ty;
-    for k in 0..ilen max 8192 {
-      let cp = buf_get_cp(StudioMem::input_buf, k);
-      if k == cur_i { cur_px = cx; cur_py = cy; }
-      if cp == '\n' {
-        if s_hi > s_lo && k >= s_lo && k < s_hi {
-          ui_rect(cx, cy - 1, 6, tsz + 4, 2, 0, 0, col_sel(), 0, clip_id);
-        }
-        cx = tx;
-        cy += in_lh;
-      } else {
-        let adv = glyph_px(cp, tsz, 0);
-        if cx > tx && (cx - tx) + adv > in_max_w {
-          cx = tx;
-          cy += in_lh;
-          if k == cur_i { cur_px = cx; cur_py = cy; }
-        }
-        if s_hi > s_lo && k >= s_lo && k < s_hi {
-          ui_rect(cx, cy - 1, adv, tsz + 4, 2, 0, 0, col_sel(), 0, clip_id);
-        }
-        if cy + in_lh >= ry && cy <= ry + rh + 6 {
-          ui_glyph(cx, cy, cp, tsz, 0, col_text(th), clip_id);
-        }
-        cx += adv;
-      }
+    if show_caret {
+      ui_rect(tx, ry + 3, 2, tsz + 4, 1, 0, 0, col_accent(), 0, clip_id);
     }
-    if cur_i == ilen { cur_px = cx; cur_py = cy; }
-  }
-  if (tick / 28) % 2 == 0 && modal_none {
-    ui_rect(cur_px, cur_py - 1, 2, tsz + 4, 1, 0, 0, col_accent(), 0, clip_id);
+  } else {
+    let caret_arg = if show_caret { cur_i } else { -1 };
+    tbuf_draw_wrapped(
+      StudioMem::input_buf, INPUT_MAX_CHARS,
+      tx, ty, in_max_w, tsz, in_lh, 0, col_text(th),
+      s_lo, s_hi, col_sel(), caret_arg, col_accent(),
+      clip_id, ry - in_lh, ry + rh + in_lh
+    );
   }
 }
 

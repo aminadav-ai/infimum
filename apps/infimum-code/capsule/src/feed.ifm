@@ -5,6 +5,7 @@
 // per-message telemetry, action buttons (copy/like/dislike), and Web Clean-Reader.
 
 use "abi.ifm";
+use "i18n.ifm";
 use "primitives.ifm";
 use "theme.ifm";
 use "icons.ifm";
@@ -88,20 +89,28 @@ pub fn render_main_header(main_x: i64, main_w: i64, w: i64, top_h: i64) -[Mem, N
   } else if buf_len(StudioMem::active_hdr_buf, 256) > 0 {
     emit_line_ptr(main_x + 20, (top_h - hdr_sz) / 2, StudioMem::active_hdr_buf, hdr_sz, 1, col_text(th), ClipId::Root);
   } else {
-    ui_text(main_x + 20, (top_h - hdr_sz) / 2, "infimum-code.ifw / Автономный диалог Gemini 4", hdr_sz, 1, col_text(th), ClipId::Root);
+    ui_text(
+      main_x + 20, (top_h - hdr_sz) / 2,
+      t3("infimum-code.ifw / Autonomous AI IDE", "infimum-code.ifw / Автономная ИИ-студия", "infimum-code.ifw / 自主 AI 开发环境"),
+      hdr_sz, 1, col_text(th), ClipId::Root
+    );
   }
 
   // Emerald toast pill in top-right header when selection is copied; otherwise compact Diff button
   if StudioMem.copy_toast_ticks > 0 && StudioMem.copy_toast_ptr == 0 {
-    let tw_p = clamp_i64((178 * scale) / 100, 166, 260);
+    let toast_s = t3("✓ Copied to clipboard", "✓ Скопировано в буфер", "✓ 已复制到剪贴板");
+    let tw_p = clamp_i64(ui_text_width(toast_s, sm_sz, 1) + 26, 140, 280);
     let th_p = sm_sz + 12;
     let tx_p = w - tw_p - 16;
     let ty_p = (top_h - th_p) / 2;
     ui_rect(tx_p, ty_p, tw_p, th_p, 8, 1, 0, col_surf(th), col_emerald(), ClipId::Root);
-    ui_text(tx_p + 12, ty_p + 5, "✓ Скопировано в буфер", sm_sz, 1, col_emerald(), ClipId::Root);
+    ui_text(tx_p + 12, ty_p + 5, toast_s, sm_sz, 1, col_emerald(), ClipId::Root);
   } else if vm != ViewMode::Web {
     let dcnt = StudioMem.diff_count;
-    let dw_p = clamp_i64(((if dcnt > 0 { 96 } else { 66 }) * scale) / 100, 58, 150);
+    let dcnt_digits = if dcnt >= 1000 { 4 } else if dcnt >= 100 { 3 } else if dcnt >= 10 { 2 } else if dcnt > 0 { 1 } else { 0 };
+    let diff_lbl_w = ui_text_width("Diff", sm_sz, 1);
+    let num_extra = if dcnt_digits > 0 { 6 + dcnt_digits * ((sm_sz * 62) / 100) } else { 0 };
+    let dw_p = clamp_i64(diff_lbl_w + num_extra + 24, 58, 160);
     let dh_p = sm_sz + 10;
     let dx_p = w - dw_p - 16;
     let dy_p = (top_h - dh_p) / 2;
@@ -122,9 +131,9 @@ pub fn render_main_header(main_x: i64, main_w: i64, w: i64, top_h: i64) -[Mem, N
     let brd_c = if dcnt > 0 { pack_rgba(245, 158, 11, 200) } else { col_border(th) };
     let bg_c = if d_hov { col_surf2(th) } else { col_surf(th) };
     ui_rect(dx_p, dy_p, dw_p, dh_p, 8, 1, 0, bg_c, brd_c, ClipId::Root);
-    let tx_after = ui_text(dx_p + 12, dy_p + (dh_p - sm_sz) / 2, "Diff", sm_sz, 1, if dcnt > 0 { col_text(th) } else { col_muted(th) }, ClipId::Root);
+    let tx_w = ui_text(dx_p + 12, dy_p + (dh_p - sm_sz) / 2, "Diff", sm_sz, 1, if dcnt > 0 { col_text(th) } else { col_muted(th) }, ClipId::Root);
     if dcnt > 0 {
-      ui_int(tx_after + 6, dy_p + (dh_p - sm_sz) / 2, dcnt, sm_sz, 1, pack_rgba(245, 158, 11, 255), ClipId::Root);
+      ui_int(dx_p + 12 + tx_w + 6, dy_p + (dh_p - sm_sz) / 2, dcnt, sm_sz, 1, pack_rgba(245, 158, 11, 255), ClipId::Root);
     }
     if StudioMem.turbo_mode == 1 {
       let tw_t = clamp_i64((72 * scale) / 100, 62, 116);
@@ -356,9 +365,15 @@ pub fn render_feed(
             gfx_set_cursor(CursorKind::Text);
             if m_clicked == 1 {
               let hit_i = hit_wrapped_ptr(mx, my, mtx, mty, mtw, text_ptr, body_sz, line_h, 0);
-              if StudioMem.last_msg_click_ptr == text_ptr && (tick - StudioMem.last_msg_click_tick) <= 24 && hit_i >= StudioMem.last_msg_click_idx - 2 && hit_i <= StudioMem.last_msg_click_idx + 2 {
+              let same_m = StudioMem.last_msg_click_ptr == text_ptr && (tick - StudioMem.last_msg_click_tick) <= 26 && hit_i >= StudioMem.last_msg_click_idx - 2 && hit_i <= StudioMem.last_msg_click_idx + 2;
+              if same_m && StudioMem.msg_click_count == 1 {
+                StudioMem.msg_click_count = 2;
                 select_word_in_msg(text_ptr, hit_i);
+              } else if same_m && StudioMem.msg_click_count >= 2 {
+                StudioMem.msg_click_count = 3;
+                select_paragraph_in_msg(text_ptr, hit_i);
               } else {
+                StudioMem.msg_click_count = 1;
                 StudioMem.msg_sel_ptr = text_ptr;
                 StudioMem.msg_sel_anchor = hit_i;
                 StudioMem.msg_sel_focus = hit_i;
@@ -423,9 +438,15 @@ pub fn render_feed(
                 StudioMem.msg_sel_dragging = 0;
                 feed_text_clicked = true;
               } else {
-                if StudioMem.last_msg_click_ptr == text_ptr && (tick - StudioMem.last_msg_click_tick) <= 24 && hit_i >= StudioMem.last_msg_click_idx - 2 && hit_i <= StudioMem.last_msg_click_idx + 2 {
+                let same_m = StudioMem.last_msg_click_ptr == text_ptr && (tick - StudioMem.last_msg_click_tick) <= 26 && hit_i >= StudioMem.last_msg_click_idx - 2 && hit_i <= StudioMem.last_msg_click_idx + 2;
+                if same_m && StudioMem.msg_click_count == 1 {
+                  StudioMem.msg_click_count = 2;
                   select_word_in_msg(text_ptr, hit_i);
+                } else if same_m && StudioMem.msg_click_count >= 2 {
+                  StudioMem.msg_click_count = 3;
+                  select_paragraph_in_msg(text_ptr, hit_i);
                 } else {
+                  StudioMem.msg_click_count = 1;
                   StudioMem.msg_sel_ptr = text_ptr;
                   StudioMem.msg_sel_anchor = hit_i;
                   StudioMem.msg_sel_focus = hit_i;
@@ -484,11 +505,13 @@ pub fn render_feed(
           let ty_f = by_i + (btn_s - ftr_sz) / 2;
           let mut fx = col_x + 14;
           if tok_v > 0 {
-            fx += fmt_duration(fx, ty_f, el_t, ftr_sz, col_muted(th), col_muted(th), ClipId::Feed);
+            fx += fmt_dur_loc(fx, ty_f, el_t, ftr_sz, col_muted(th), col_muted(th), ClipId::Feed);
             fx += ui_text(fx + 2, ty_f, " • ", ftr_sz, 0, col_muted(th), ClipId::Feed);
             fx += emit_cost_in_currency(fx, ty_f, cm_v, cur_id, ftr_sz, 2, col_muted(th), ClipId::Feed);
             fx += ui_text(fx + 2, ty_f, " • ", ftr_sz, 0, col_muted(th), ClipId::Feed);
-            ui_fmt(fx, ty_f, "{tok_v} ток.", ftr_sz, 0, col_muted(th), ClipId::Feed);
+            let tok_unit = t3(" tok", " ток.", " 词元");
+            let tw_n = ui_int(fx, ty_f, tok_v, ftr_sz, 0, col_muted(th), ClipId::Feed);
+            ui_text(fx + tw_n, ty_f, tok_unit, ftr_sz, 0, col_muted(th), ClipId::Feed);
           }
 
           let btn_step = btn_s + 8;

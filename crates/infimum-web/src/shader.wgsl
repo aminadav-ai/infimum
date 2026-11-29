@@ -16,6 +16,10 @@ struct Uniforms {
     viewport: vec2<f32>,
     legacy_ascii: u32,
     time_sec: f32,
+    atlas_cols: u32,
+    atlas_rows: u32,
+    _atlas_pad0: u32,
+    _atlas_pad1: u32,
     clips: array<vec4<f32>, 16>,
 };
 
@@ -200,23 +204,32 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
 
     if (kind == 1u) {
-        // HiDPI Unicode Glyph from 16 x 33 grid atlas (3 styles x 11 rows, 64x64 cell / 48px em)
-        var raw_idx = (in.pmeta >> 4u) & 255u;
-        if (u.legacy_ascii != 0u && raw_idx >= 32u) {
-            raw_idx = raw_idx - 32u;
+        // HiDPI Dynamic Unicode Glyph Atlas (64x64 cell / 48px em; 528 static slots + dynamic LRU slots)
+        let is_dyn = (in.pmeta >> 14u) & 1u;
+        var slot: u32 = 0u;
+        if (is_dyn != 0u) {
+            slot = (in.pmeta >> 15u) & 2047u;
+        } else {
+            var raw_idx = (in.pmeta >> 4u) & 255u;
+            if (u.legacy_ascii != 0u && raw_idx >= 32u) {
+                raw_idx = raw_idx - 32u;
+            }
+            let style = min((in.pmeta >> 12u) & 3u, 2u);
+            slot = style * 176u + min(raw_idx, 175u);
         }
-        let style = min((in.pmeta >> 12u) & 3u, 2u);
         let cell_sz = max(in.rect.z * 1.333333, 1.0);
         let origin = vec2<f32>(in.rect.x - in.rect.z * 0.0625, in.rect.y - in.rect.z * 0.12);
         let local_uv = (in.px - origin) / vec2<f32>(cell_sz, cell_sz);
         if (local_uv.x < 0.0 || local_uv.x > 1.0 || local_uv.y < 0.0 || local_uv.y > 1.0) {
             discard;
         }
-        let col_i = f32(raw_idx % 16u);
-        let row_i = f32(style * 11u + (raw_idx / 16u));
+        let a_cols = max(1u, u.atlas_cols);
+        let a_rows = max(1u, u.atlas_rows);
+        let col_i = f32(slot % a_cols);
+        let row_i = f32(slot / a_cols);
         let atlas_uv = vec2<f32>(
-            (col_i + local_uv.x) / 16.0,
-            (row_i + local_uv.y) / 33.0
+            (col_i + local_uv.x) / f32(a_cols),
+            (row_i + local_uv.y) / f32(a_rows)
         );
         let raw_alpha = textureSample(atlas_tex, atlas_smp, atlas_uv).r;
         if (raw_alpha < 0.03) {

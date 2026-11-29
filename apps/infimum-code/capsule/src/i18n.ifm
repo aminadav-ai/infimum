@@ -1,0 +1,151 @@
+// Localization helpers for Infimum Code (0 = English, 1 = Russian, 2 = Chinese).
+
+use "std/math.ifm";
+use "std/text.ifm";
+use "abi.ifm";
+
+pub fn cur_lang() -[Mem]-> i64 {
+  clamp_i64(StudioMem.lang_id, 0, 2)
+}
+
+pub fn t3(en: str, ru: str, zh: str) -[Mem]-> str {
+  let l = cur_lang();
+  if l == 1 {
+    ru
+  } else if l == 2 {
+    zh
+  } else {
+    en
+  }
+}
+
+pub fn tr_actions_suffix(n: i64) -[Mem]-> str {
+  let l = cur_lang();
+  if l == 1 {
+    let m100 = n % 100;
+    let m10 = n % 10;
+    if m100 >= 11 && m100 <= 14 { " действий" }
+    else if m10 == 1 { " действие" }
+    else if m10 >= 2 && m10 <= 4 { " действия" }
+    else { " действий" }
+  } else if l == 2 {
+    " 步操作"
+  } else {
+    if n == 1 { " action" } else { " actions" }
+  }
+}
+
+pub fn tr_sec_unit() -[Mem]-> str {
+  t3("s", " с", "秒")
+}
+
+pub fn tr_min_unit() -[Mem]-> str {
+  t3("m ", "м ", "分")
+}
+
+pub fn tr_welcome_msg() -[Mem]-> str {
+  t3(
+    "Welcome to **Infimum Code v3.1** (`.ifw`)! Click **+** next to PROJECTS on the left to add a workspace folder. The agent and terminal are sandboxed strictly inside the selected folder.",
+    "Добро пожаловать в **Infimum Code v3.1** (`.ifw`)! Нажмите **+** рядом с «ПРОЕКТЫ» слева, чтобы добавить рабочую папку. Агент и терминал изолированы строго внутри выбранной папки.",
+    "欢迎使用 **Infimum Code v3.1**（`.ifw`）！点击左侧「项目」旁的 **+** 添加工作区文件夹。智能体和终端严格隔离在所选文件夹内运行。"
+  )
+}
+
+pub fn tr_new_dialog_msg() -[Mem]-> str {
+  t3(
+    "Started a clean conversation in the active project. Describe your task in any language — the agent sees all project files and saves this chat to history.",
+    "Начат новый чистый диалог в выбранном проекте. Напишите задачу на любом языке — агент видит все файлы и сохранит беседу в общую историю!",
+    "已在当前项目中开启全新对话。请用任意语言描述你的任务——智能体可访问项目文件并自动保存历史记录。"
+  )
+}
+
+pub fn tr_default_img_prompt() -[Mem]-> str {
+  t3(
+    "[Image] Please analyze the attached image.",
+    "[Изображение] Проанализируй прикреплённое изображение.",
+    "[图片] 请分析附带的图片。"
+  )
+}
+
+pub fn tr_daemon_offline_msg() -[Mem]-> str {
+  t3(
+    "Could not reach local daemon `infimum-agentd`. Launch Infimum Code via the `infimum-code` launcher.",
+    "Не удалось связаться с локальным демоном `infimum-agentd`. Запустите Infimum Code через лаунчер `infimum-code`.",
+    "无法连接本地守护进程 `infimum-agentd`。请通过 `infimum-code` 启动器运行 Infimum Code。"
+  )
+}
+
+pub fn tr_composer_placeholder(has_img: bool) -[Mem]-> str {
+  if has_img {
+    t3(
+      "Add a comment for the image or press Enter...",
+      "Добавьте комментарий к изображению или нажмите Enter...",
+      "为图片添加说明，或按 Enter 发送..."
+    )
+  } else {
+    t3(
+      "Ask anything... (Enter to send, Shift+Enter newline, Ctrl+V image)",
+      "Спросите что угодно... (Enter — отправить, Shift+Enter — перенос, Ctrl+V — скриншот)",
+      "输入任何问题...（Enter 发送，Shift+Enter 换行，Ctrl+V 粘贴图片）"
+    )
+  }
+}
+
+pub fn tr_lang_name(lang_id: i64) -> str {
+  if lang_id == 1 {
+    "Русский"
+  } else if lang_id == 2 {
+    "中文"
+  } else {
+    "English"
+  }
+}
+
+pub fn int_digits_px(v: i64, sz: i64, style: i64) -[Mem]-> i64 {
+  let mut n = if v < 0 { -v } else { v };
+  let d = if n >= 100000 { 6 } else if n >= 10000 { 5 } else if n >= 1000 { 4 } else if n >= 100 { 3 } else if n >= 10 { 2 } else { 1 };
+  let dig_w = glyph_px('0', sz, style);
+  let sign_w = if v < 0 { glyph_px('-', sz, style) } else { 0 };
+  sign_w + d * dig_w
+}
+
+pub fn fmt_dur_loc_width(tenths: i64, sz: i64) -[Mem]-> i64 {
+  let t = if tenths < 0 { 0 } else { tenths };
+  let su = tr_sec_unit();
+  let mu = tr_min_unit();
+  if t >= 600 {
+    let total_s = t / 10;
+    let mins = total_s / 60;
+    let secs = total_s % 60;
+    int_digits_px(mins, sz, 2) + ui_text_width(mu, sz, 0) + int_digits_px(secs, sz, 2) + ui_text_width(su, sz, 0)
+  } else {
+    let sec = t / 10;
+    let frac = t % 10;
+    int_digits_px(sec, sz, 2) + glyph_px('.', sz, 2) + int_digits_px(frac, sz, 2) + ui_text_width(su, sz, 0)
+  }
+}
+
+pub fn fmt_dur_loc(x: i64, y: i64, tenths: i64, sz: i64, num_col: i64, unit_col: i64, clip: i64) -[Mem]-> i64 {
+  let t = if tenths < 0 { 0 } else { tenths };
+  let su = tr_sec_unit();
+  let mu = tr_min_unit();
+  let mut cx = x;
+  if t >= 600 {
+    let total_s = t / 10;
+    let mins = total_s / 60;
+    let secs = total_s % 60;
+    cx += ui_int(cx, y, mins, sz, 2, num_col, clip);
+    cx += ui_text(cx, y, mu, sz, 0, unit_col, clip);
+    cx += ui_int(cx, y, secs, sz, 2, num_col, clip);
+    cx += ui_text(cx, y, su, sz, 0, unit_col, clip);
+  } else {
+    let sec = t / 10;
+    let frac = t % 10;
+    cx += ui_int(cx, y, sec, sz, 2, num_col, clip);
+    ui_glyph(cx, y, '.', sz, 2, num_col, clip);
+    cx += glyph_px('.', sz, 2);
+    cx += ui_int(cx, y, frac, sz, 2, num_col, clip);
+    cx += ui_text(cx, y, su, sz, 0, unit_col, clip);
+  }
+  cx - x
+}

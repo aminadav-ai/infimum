@@ -540,7 +540,7 @@ where
         }
         if step == max_agent_steps - 2 {
             fn_responses.push(json!({
-                "text": "Это был последний доступный шаг инструментов. Подведи итог выполненной работы и ответь пользователю на русском языке."
+                "text": "This was the final available tool step. Summarize the work completed and reply to the user in the same language as their latest message."
             }));
         }
         contents.push(json!({

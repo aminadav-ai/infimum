@@ -174,6 +174,14 @@ pub enum KeySpecial {
     CtrlEnd = 33,
     CtrlShiftHome = 34,
     CtrlShiftEnd = 35,
+    CtrlLeft = 36,
+    CtrlRight = 37,
+    CtrlShiftLeft = 38,
+    CtrlShiftRight = 39,
+    CtrlBackspace = 40,
+    CtrlDelete = 41,
+    CtrlZ = 42,
+    CtrlY = 43,
 }
 
 impl core::convert::TryFrom<i32> for KeySpecial {
@@ -209,6 +217,14 @@ impl core::convert::TryFrom<i32> for KeySpecial {
             33 => Ok(Self::CtrlEnd),
             34 => Ok(Self::CtrlShiftHome),
             35 => Ok(Self::CtrlShiftEnd),
+            36 => Ok(Self::CtrlLeft),
+            37 => Ok(Self::CtrlRight),
+            38 => Ok(Self::CtrlShiftLeft),
+            39 => Ok(Self::CtrlShiftRight),
+            40 => Ok(Self::CtrlBackspace),
+            41 => Ok(Self::CtrlDelete),
+            42 => Ok(Self::CtrlZ),
+            43 => Ok(Self::CtrlY),
             other => Err(other),
         }
     }

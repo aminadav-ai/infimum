@@ -174,6 +174,7 @@ pub struct CapsuleRuntime {
     on_paste_image: Option<TypedFunc<(i32, i32), i32>>,
     get_copy_text: Option<TypedFunc<(), i32>>,
     pop_host_action_fn: Option<TypedFunc<(), i32>>,
+    on_fast_key: Option<TypedFunc<(i32, i32), i32>>,
     copy_mailbox_word: usize,
     copy_max_chars: usize,
     paste_mailbox_word: usize,
@@ -322,6 +323,9 @@ impl CapsuleRuntime {
         let pop_host_action_fn = instance
             .get_typed_func::<(), i32>(&store, "ifw_pop_host_action")
             .ok();
+        let on_fast_key = instance
+            .get_typed_func::<(i32, i32), i32>(&store, "ifw_on_fast_key")
+            .ok();
         let (copy_mailbox_word, copy_max_chars) = instance
             .get_typed_func::<(), i32>(&store, "ifw_get_copy_mailbox_word")
             .ok()
@@ -349,6 +353,7 @@ impl CapsuleRuntime {
             on_paste_image,
             get_copy_text,
             pop_host_action_fn,
+            on_fast_key,
             copy_mailbox_word,
             copy_max_chars,
             paste_mailbox_word,
@@ -386,6 +391,22 @@ impl CapsuleRuntime {
         };
         let _ = self.store.set_fuel(FRAME_FUEL_BUDGET);
         hook.call(&mut self.store, ()).unwrap_or(0)
+    }
+
+    /// Execute a lightweight input-only handler inside the capsule (`ifw_on_fast_key`)
+    /// without re-rendering UI primitives. Returns `Some(true)` if handled, `Some(false)`
+    /// if the capsule wants `step_ui` to process this key, or `None` if not exported.
+    pub fn handle_key_fast(&mut self, key_char: i32, key_special: i32) -> Option<bool> {
+        let hook = self.on_fast_key?;
+        let _ = self.store.set_fuel(FRAME_FUEL_BUDGET / 4);
+        match hook.call(&mut self.store, (key_char, key_special)) {
+            Ok(v) => Some(v != 0),
+            Err(_) => Some(false),
+        }
+    }
+
+    pub fn has_fast_key_handler(&self) -> bool {
+        self.on_fast_key.is_some()
     }
 
     /// Write pasted UTF-8 text as UTF-32 words into the capsule clipboard mailbox (chunked up to 8192 chars) and notify capsule.

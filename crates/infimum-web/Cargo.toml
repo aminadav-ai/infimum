@@ -46,5 +46,7 @@ web-sys = { version = "0.3", features = [
   "Window",
   "Document",
   "HtmlCanvasElement",
+  "CanvasRenderingContext2d",
+  "ImageData",
   "Performance",
 ] }

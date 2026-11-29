@@ -253,7 +253,9 @@ pub fn md_measure_word(ptr: i64, start: i64, le: i64, sz: i64, style: i64) -[Mem
     let ch = mem_load(ptr + 1 + k);
     if ch == ' ' || ch == '`' { break; }
     if ch == '*' && k + 1 < le && mem_load(ptr + 1 + k + 1) == '*' { break; }
+    if k > start && is_cjk_cp(ch) { break; }
     w += glyph_px(ch, sz, style);
+    if is_cjk_cp(ch) { break; }
   }
   w
 }
@@ -395,6 +397,60 @@ pub fn md_inline_line(
           }
           i += 1;
         } else {
+          if is_rtl_cp(ch) && mode == 2 {
+            // Collect maximal RTL run fitting on this visual line (Level 1 RTL reversal).
+            let mut re = i;
+            let mut scan = i;
+            let mut run_w = 0;
+            let mut scan_w = 0;
+            while scan < le max 192 {
+              let sc = mem_load(ptr + 1 + scan);
+              if sc == '`' { break; }
+              if sc == '*' && scan + 1 < le && mem_load(ptr + 1 + scan + 1) == '*' { break; }
+              let sadv = glyph_px(sc, sz, cur_style);
+              if scan > i && cx + scan_w + sadv > bx + bw { break; }
+              if is_rtl_cp(sc) {
+                scan_w += sadv;
+                re = scan + 1;
+                run_w = scan_w;
+                scan += 1;
+              } else if is_rtl_neutral(sc) {
+                scan_w += sadv;
+                scan += 1;
+              } else {
+                break;
+              }
+            }
+            if re > i {
+              if cx > bx && cx + run_w > bx + bw {
+                cx = bx;
+                cy += lh;
+                md_draw_quote_strip(mode, is_quote, q_x, cy, q_w, lh, th, clip, vis_y0, vis_y1);
+              }
+              let mut rk = re - 1;
+              while rk >= i max 192 {
+                let rch = mem_load(ptr + 1 + rk);
+                let radv = glyph_px(rch, sz, cur_style);
+                if cy + lh >= vis_y0 && cy <= vis_y1 {
+                  if has_sel && rk >= sel_lo_i && rk < sel_hi_i {
+                    ui_rect(cx, cy - 1, radv, sz + 5, 0, 0, 0, sel_bg, 0, clip);
+                  }
+                  ui_glyph(cx, cy, rch, sz, cur_style, cur_col, clip);
+                }
+                cx += radv;
+                if rk == 0 { break; }
+                rk -= 1;
+              }
+              i = re;
+            } else {
+              let adv = glyph_px(ch, sz, cur_style);
+              if cy + lh >= vis_y0 && cy <= vis_y1 {
+                ui_glyph(cx, cy, ch, sz, cur_style, cur_col, clip);
+              }
+              cx += adv;
+              i += 1;
+            }
+          } else {
           let ww = md_measure_word(ptr, i, le, sz, cur_style);
           if cx > bx && cx + ww > bx + bw {
             if mode == 1 && my >= cy && my < cy + lh {
@@ -439,6 +495,7 @@ pub fn md_inline_line(
             let c2 = mem_load(ptr + 1 + i);
             if c2 == ' ' || c2 == '`' { break; }
             if steps_w > 0 && c2 == '*' && i + 1 < le && mem_load(ptr + 1 + i + 1) == '*' { break; }
+            if steps_w > 0 && is_cjk_cp(c2) { break; }
             let adv = glyph_px(c2, sz, cur_style);
             if cx > bx && cx + adv > bx + bw {
               if mode == 1 && my >= cy && my < cy + lh {
@@ -470,6 +527,8 @@ pub fn md_inline_line(
             cx += adv;
             i += 1;
             steps_w += 1;
+            if is_cjk_cp(c2) { break; }
+          }
           }
         }
       }

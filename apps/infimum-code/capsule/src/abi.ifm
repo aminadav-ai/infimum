@@ -333,4 +333,28 @@ pub layout StudioMem {
 
   // Scratch UTF-32 buffer for clickable `file:line` references in assistant messages
   link_path_tmp: words[512],
+
+  // UI Localization (0 = English, 1 = Russian, 2 = Chinese)
+  lang_id: word inv 0..=2,
+
+  // Composer Multi-Click (Double/Triple), Layout Cache & Undo/Redo Ring Buffer
+  in_click_tick: word,
+  in_click_count: word,
+  in_click_idx: word,
+  msg_click_count: word,
+  in_edit_gen: word,
+  in_lines_cache_gen: word,
+  in_lines_cache_w: word,
+  in_lines_cache_sz: word,
+  in_lines_cache_val: word,
+  undo_count: word,
+  undo_pos: word,
+  undo_last_op: word,
+  undo_last_tick: word,
+  undo_pool_head: word,
+  undo_meta_off: words[32],
+  undo_meta_len: words[32],
+  undo_meta_cur: words[32],
+  undo_meta_anc: words[32],
+  undo_pool: words[65536],
 }

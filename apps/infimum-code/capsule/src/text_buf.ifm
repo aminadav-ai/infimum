@@ -5,6 +5,7 @@
 // packed message pool, project tree helpers, clipboard handlers, and async host calls.
 
 use "abi.ifm";
+use "i18n.ifm";
 use "primitives.ifm";
 use "theme.ifm";
 use "daemon_client.ifm";
@@ -34,6 +35,27 @@ pub fn select_word_in_msg(ptr: i64, idx: i64) -[Mem]-> unit {
   }
 }
 
+pub fn select_paragraph_in_msg(ptr: i64, idx: i64) -[Mem]-> unit {
+  let n = tbuf_len(ptr, MAX_MSG_CHARS);
+  if n > 0 {
+    let p = clamp_i64(idx, 0, n);
+    let mut lo = p;
+    while lo > 0 max 4096 {
+      if buf_get_cp(ptr, lo - 1) == '\n' { break; }
+      lo -= 1;
+    }
+    let mut hi = p;
+    while hi < n max 4096 {
+      if buf_get_cp(ptr, hi) == '\n' { break; }
+      hi += 1;
+    }
+    StudioMem.msg_sel_ptr = ptr;
+    StudioMem.msg_sel_anchor = lo;
+    StudioMem.msg_sel_focus = hi;
+    StudioMem.msg_sel_dragging = 0;
+  }
+}
+
 pub fn hit_wrapped_ptr(mx: i64, my: i64, x: i64, y: i64, max_w: i64, ptr: i64, size: i64, line_h: i64, style: i64) -[Mem]-> i64 {
   tbuf_hit_wrapped(ptr, MAX_MSG_CHARS, mx, my, x, y, max_w, size, line_h, style)
 }
@@ -45,9 +67,120 @@ pub fn emit_wrapped_sel_ptr(x: i64, y: i64, max_w: i64, ptr: i64, size: i64, lin
   )
 }
 
-// --- Editable Input Buffer (`StudioMem::input_buf`, cap 8192) ---
+// --- Editable Input Buffer (`StudioMem::input_buf`, cap 8192) + Undo/Redo ---
 
 pub fn input_len() -[Mem]-> i64 { tbuf_len(StudioMem::input_buf, INPUT_MAX_CHARS) }
+
+pub fn input_touch() -[Mem]-> unit {
+  StudioMem.in_edit_gen += 1;
+}
+
+pub fn undo_clear() -[Mem]-> unit {
+  StudioMem.undo_count = 0;
+  StudioMem.undo_pos = 0;
+  StudioMem.undo_last_op = 0;
+  StudioMem.undo_last_tick = 0;
+  StudioMem.undo_pool_head = 0;
+}
+
+pub fn undo_store_slot(slot: i64) -[Mem]-> unit {
+  let len = input_len();
+  let mut off = clamp_i64(StudioMem.undo_pool_head, 0, 65536);
+  if off + len > 65536 {
+    off = 0;
+  }
+  let mut i = 0;
+  while i < len max 8192 {
+    if off + i < 65536 {
+      StudioMem.undo_pool[off + i] = buf_get_cp(StudioMem::input_buf, i);
+    }
+    i += 1;
+  }
+  let s = clamp_i64(slot, 0, 31);
+  StudioMem.undo_meta_off[s] = off;
+  StudioMem.undo_meta_len[s] = len;
+  StudioMem.undo_meta_cur[s] = clamp_i64(StudioMem.cursor_pos, 0, len);
+  StudioMem.undo_meta_anc[s] = clamp_i64(StudioMem.sel_anchor, 0, len);
+  StudioMem.undo_pool_head = off + len;
+}
+
+pub fn undo_restore_slot(slot: i64) -[Mem]-> unit {
+  let s = clamp_i64(slot, 0, 31);
+  let off = clamp_i64(StudioMem.undo_meta_off[s], 0, 65535);
+  let len = clamp_i64(StudioMem.undo_meta_len[s], 0, INPUT_MAX_CHARS);
+  let safe_len = if off + len <= 65536 { len } else { 0 };
+  buf_set_len(StudioMem::input_buf, safe_len);
+  let mut i = 0;
+  while i < safe_len max 8192 {
+    buf_set_cp(StudioMem::input_buf, i, StudioMem.undo_pool[off + i]);
+    i += 1;
+  }
+  StudioMem.cursor_pos = clamp_i64(StudioMem.undo_meta_cur[s], 0, safe_len);
+  StudioMem.sel_anchor = clamp_i64(StudioMem.undo_meta_anc[s], 0, safe_len);
+  StudioMem.in_follow_cursor = 1;
+  input_touch();
+}
+
+// op_kind: 1 = typing char (coalesced within 45 ticks), 2 = discrete edit (delete/paste/newline)
+pub fn undo_checkpoint(op_kind: i64) -[Mem]-> unit {
+  let now = StudioMem.tick;
+  let coalesce = op_kind == 1
+    && StudioMem.undo_last_op == 1
+    && StudioMem.undo_pos > 0
+    && StudioMem.undo_pos == StudioMem.undo_count
+    && (now - StudioMem.undo_last_tick) < 45;
+  if !coalesce {
+    let mut pos = clamp_i64(StudioMem.undo_pos, 0, 31);
+    if pos >= 31 {
+      // Shift metadata window left by 1
+      let mut k = 0;
+      while k < 30 max 31 {
+        StudioMem.undo_meta_off[k] = StudioMem.undo_meta_off[k + 1];
+        StudioMem.undo_meta_len[k] = StudioMem.undo_meta_len[k + 1];
+        StudioMem.undo_meta_cur[k] = StudioMem.undo_meta_cur[k + 1];
+        StudioMem.undo_meta_anc[k] = StudioMem.undo_meta_anc[k + 1];
+        k += 1;
+      }
+      pos = 30;
+    }
+    undo_store_slot(pos);
+    StudioMem.undo_pos = pos + 1;
+    StudioMem.undo_count = pos + 1;
+  }
+  StudioMem.undo_last_op = op_kind;
+  StudioMem.undo_last_tick = now;
+}
+
+pub fn input_undo() -[Mem]-> bool {
+  let pos = clamp_i64(StudioMem.undo_pos, 0, 31);
+  if pos <= 0 {
+    false
+  } else {
+    // Save live tip once when first stepping back so Redo can return to it
+    if pos == StudioMem.undo_count && pos < 32 {
+      undo_store_slot(pos);
+    }
+    let next_pos = pos - 1;
+    StudioMem.undo_pos = next_pos;
+    StudioMem.undo_last_op = 0;
+    undo_restore_slot(next_pos);
+    true
+  }
+}
+
+pub fn input_redo() -[Mem]-> bool {
+  let pos = clamp_i64(StudioMem.undo_pos, 0, 31);
+  let cnt = clamp_i64(StudioMem.undo_count, 0, 31);
+  if pos >= cnt {
+    false
+  } else {
+    let next_pos = pos + 1;
+    StudioMem.undo_pos = next_pos;
+    StudioMem.undo_last_op = 0;
+    undo_restore_slot(next_pos);
+    true
+  }
+}
 
 pub fn input_delete_range(lo: i64, hi: i64) -[Mem]-> unit {
   let prev_len = input_len();
@@ -56,6 +189,7 @@ pub fn input_delete_range(lo: i64, hi: i64) -[Mem]-> unit {
     StudioMem.cursor_pos = next_pos;
     StudioMem.sel_anchor = next_pos;
     StudioMem.in_follow_cursor = 1;
+    input_touch();
   }
 }
 
@@ -63,6 +197,7 @@ pub fn input_delete_selection() -[Mem]-> bool {
   let c = StudioMem.cursor_pos;
   let a = StudioMem.sel_anchor;
   if c != a {
+    undo_checkpoint(2);
     input_delete_range(min_i64(c, a), max_i64(c, a));
     true
   } else {
@@ -71,117 +206,196 @@ pub fn input_delete_selection() -[Mem]-> bool {
 }
 
 pub fn input_insert_char(cp: i64) -[Mem]-> unit {
-  input_delete_selection();
+  let op = if cp == ' ' || cp == '\n' { 2 } else { 1 };
+  undo_checkpoint(op);
+  let c = StudioMem.cursor_pos;
+  let a = StudioMem.sel_anchor;
+  if c != a {
+    input_delete_range(min_i64(c, a), max_i64(c, a));
+  }
   let prev_len = input_len();
   let next_pos = tbuf_insert_char(StudioMem::input_buf, INPUT_MAX_CHARS, StudioMem.cursor_pos, cp);
   if input_len() != prev_len {
     StudioMem.cursor_pos = next_pos;
     StudioMem.sel_anchor = next_pos;
     StudioMem.in_follow_cursor = 1;
+    input_touch();
+  }
+}
+
+pub fn input_select_word_at(idx: i64) -[Mem]-> unit {
+  let n = input_len();
+  if n > 0 {
+    let lo = tbuf_word_lo(StudioMem::input_buf, INPUT_MAX_CHARS, idx);
+    let hi = tbuf_word_hi(StudioMem::input_buf, INPUT_MAX_CHARS, idx);
+    StudioMem.sel_anchor = lo;
+    StudioMem.cursor_pos = hi;
+    StudioMem.in_follow_cursor = 1;
+  }
+}
+
+pub fn input_select_paragraph_at(idx: i64) -[Mem]-> unit {
+  let n = input_len();
+  if n > 0 {
+    let p = clamp_i64(idx, 0, n);
+    let mut lo = p;
+    while lo > 0 max 8192 {
+      if buf_get_cp(StudioMem::input_buf, lo - 1) == '\n' { break; }
+      lo -= 1;
+    }
+    let mut hi = p;
+    while hi < n max 8192 {
+      if buf_get_cp(StudioMem::input_buf, hi) == '\n' { break; }
+      hi += 1;
+    }
+    StudioMem.sel_anchor = lo;
+    StudioMem.cursor_pos = hi;
+    StudioMem.in_follow_cursor = 1;
+  }
+}
+
+pub fn input_move_word(dir: i64, keep_sel: bool) -[Mem]-> unit {
+  let cur = clamp_i64(StudioMem.cursor_pos, 0, input_len());
+  let next = if dir < 0 {
+    tbuf_word_prev(StudioMem::input_buf, INPUT_MAX_CHARS, cur)
+  } else {
+    tbuf_word_next(StudioMem::input_buf, INPUT_MAX_CHARS, cur)
+  };
+  StudioMem.cursor_pos = next;
+  if !keep_sel { StudioMem.sel_anchor = next; }
+  StudioMem.in_follow_cursor = 1;
+}
+
+pub fn input_delete_word_left() -[Mem]-> unit {
+  if !input_delete_selection() {
+    let cur = clamp_i64(StudioMem.cursor_pos, 0, input_len());
+    if cur > 0 {
+      let lo = tbuf_word_prev(StudioMem::input_buf, INPUT_MAX_CHARS, cur);
+      if lo < cur {
+        undo_checkpoint(2);
+        input_delete_range(lo, cur);
+      }
+    }
+  }
+}
+
+pub fn input_delete_word_right() -[Mem]-> unit {
+  if !input_delete_selection() {
+    let len = input_len();
+    let cur = clamp_i64(StudioMem.cursor_pos, 0, len);
+    if cur < len {
+      let hi = tbuf_word_next(StudioMem::input_buf, INPUT_MAX_CHARS, cur);
+      if hi > cur {
+        undo_checkpoint(2);
+        input_delete_range(cur, hi);
+      }
+    }
   }
 }
 
 pub fn measure_input_lines(max_w: i64, size: i64) -[Mem]-> i64 {
-  let len = input_len();
-  let mut lines = 1;
-  let mut cx = 0;
-  for i in 0..len max 8192 {
-    let cp = buf_get_cp(StudioMem::input_buf, i);
-    if cp == '\n' {
-      lines += 1;
-      cx = 0;
-    } else {
-      let adv = glyph_px(cp, size, 0);
-      if cx > 0 && cx + adv > max_w {
-        lines += 1;
-        cx = adv;
-      } else {
-        cx += adv;
-      }
-    }
+  let mw = clamp_i64(max_w, 40, 2000);
+  if StudioMem.in_lines_cache_w == mw
+    && StudioMem.in_lines_cache_sz == size
+    && StudioMem.in_lines_cache_gen == StudioMem.in_edit_gen
+    && StudioMem.in_lines_cache_val >= 1
+  {
+    StudioMem.in_lines_cache_val
+  } else {
+    let lines = clamp_i64(
+      tbuf_measure_wrapped_h(StudioMem::input_buf, INPUT_MAX_CHARS, mw, size, 10, 0) / 10,
+      1, 2000
+    );
+    StudioMem.in_lines_cache_w = mw;
+    StudioMem.in_lines_cache_sz = size;
+    StudioMem.in_lines_cache_gen = StudioMem.in_edit_gen;
+    StudioMem.in_lines_cache_val = lines;
+    lines
   }
-  lines
 }
 
 pub fn hit_input_index_2d(mx: i64, my: i64, box_x: i64, box_y: i64, max_w: i64, size: i64, in_lh: i64) -[Mem]-> i64 {
-  let len = input_len();
-  let lh = if in_lh > 0 { in_lh } else { 20 };
-  let target_row = clamp_i64((my - box_y) / lh, 0, 2000);
-  let mut row = 0;
-  let mut cx = box_x;
-  let mut best = len;
-  for i in 0..len max 8192 {
-    let cp = buf_get_cp(StudioMem::input_buf, i);
-    if cp == '\n' {
-      if row == target_row {
-        best = i;
-        break;
-      }
-      row += 1;
-      cx = box_x;
-    } else {
-      let adv = glyph_px(cp, size, 0);
-      if cx > box_x && (cx - box_x) + adv > max_w {
-        if row == target_row {
-          best = i;
-          break;
-        }
-        row += 1;
-        cx = box_x;
-      }
-      if row == target_row && mx < cx + adv / 2 {
-        best = i;
-        break;
-      }
-      cx += adv;
-    }
-  }
-  best
+  tbuf_hit_wrapped(StudioMem::input_buf, INPUT_MAX_CHARS, mx, my, box_x, box_y, max_w, size, in_lh, 0)
 }
 
-pub fn input_cursor_rel_y(cur_idx: i64, max_w: i64, size: i64, in_lh: i64) -[Mem]-> i64 {
-  let len = input_len();
-  let lim = clamp_i64(cur_idx, 0, len);
+// Compute word-wrapped visual (row, cx) for `cur_idx`, packed as `(row << 20) | clamp(cx, 0, 1048575)`.
+pub fn input_cursor_row_cx(cur_idx: i64, max_w: i64, size: i64) -[Mem]-> i64 {
+  let n = input_len();
+  let lim = clamp_i64(cur_idx, 0, n);
+  let mw = clamp_i64(max_w, 40, 2000);
   let mut row = 0;
   let mut cx = 0;
-  for i in 0..lim max 8192 {
-    let cp = buf_get_cp(StudioMem::input_buf, i);
-    if cp == '\n' {
+  let mut i = 0;
+  while i < lim max 8192 {
+    let ch = buf_get_cp(StudioMem::input_buf, i);
+    if ch == '\n' {
       row += 1;
       cx = 0;
-    } else {
-      let adv = glyph_px(cp, size, 0);
-      if cx > 0 && cx + adv > max_w {
+      i += 1;
+    } else if ch == ' ' {
+      let adv = glyph_px(' ', size, 0);
+      if cx + adv > mw && cx > 0 {
         row += 1;
-        cx = adv;
+        cx = 0;
       } else {
         cx += adv;
       }
+      i += 1;
+    } else {
+      let ww = tbuf_measure_word_px(StudioMem::input_buf, i, n, size, 0);
+      if cx > 0 && cx + ww > mw {
+        row += 1;
+        cx = 0;
+      }
+      let mut sw = 0;
+      while i < lim max 96 {
+        let c2 = buf_get_cp(StudioMem::input_buf, i);
+        if c2 == ' ' || c2 == '\n' { break; }
+        if sw > 0 && is_cjk_cp(c2) { break; }
+        let adv = glyph_px(c2, size, 0);
+        if cx + adv > mw && cx > 0 {
+          row += 1;
+          cx = 0;
+        }
+        cx += adv;
+        i += 1;
+        sw += 1;
+        if is_cjk_cp(c2) { break; }
+      }
     }
   }
+  // If cursor sits right at the start of a word that wraps onto the next visual line
+  if lim < n && cx > 0 {
+    let c_cur = buf_get_cp(StudioMem::input_buf, lim);
+    if c_cur != '\n' && c_cur != ' ' {
+      let at_word_start = lim == 0
+        || buf_get_cp(StudioMem::input_buf, lim - 1) == ' '
+        || buf_get_cp(StudioMem::input_buf, lim - 1) == '\n'
+        || is_cjk_cp(c_cur);
+      if at_word_start {
+        let ww = tbuf_measure_word_px(StudioMem::input_buf, lim, n, size, 0);
+        if cx + ww > mw {
+          row += 1;
+          cx = 0;
+        }
+      }
+    }
+  }
+  (row << 20) | clamp_i64(cx, 0, 1048575)
+}
+
+pub fn input_cursor_rel_y(cur_idx: i64, max_w: i64, size: i64, in_lh: i64) -[Mem]-> i64 {
+  let packed = input_cursor_row_cx(cur_idx, max_w, size);
+  let row = packed >> 20;
   row * in_lh
 }
 
 pub fn input_move_vertical(dir: i64, max_w: i64, size: i64, in_lh: i64, keep_sel: bool) -[Mem]-> unit {
   let len = input_len();
   let cur = clamp_i64(StudioMem.cursor_pos, 0, len);
-  let mut row = 0;
-  let mut cx = 0;
-  for i in 0..cur max 8192 {
-    let cp = buf_get_cp(StudioMem::input_buf, i);
-    if cp == '\n' {
-      row += 1;
-      cx = 0;
-    } else {
-      let adv = glyph_px(cp, size, 0);
-      if cx > 0 && cx + adv > max_w {
-        row += 1;
-        cx = adv;
-      } else {
-        cx += adv;
-      }
-    }
-  }
+  let packed = input_cursor_row_cx(cur, max_w, size);
+  let row = packed >> 20;
+  let cx = packed & 1048575;
   let target_row = row + dir;
   if target_row < 0 {
     StudioMem.cursor_pos = 0;
@@ -197,47 +411,14 @@ pub fn input_move_vertical(dir: i64, max_w: i64, size: i64, in_lh: i64, keep_sel
 pub fn input_move_line_edge(to_end: bool, max_w: i64, size: i64, keep_sel: bool) -[Mem]-> unit {
   let len = input_len();
   let cur = clamp_i64(StudioMem.cursor_pos, 0, len);
-  let mut cx = 0;
-  let mut line_start = 0;
-  for i in 0..cur max 8192 {
-    let cp = buf_get_cp(StudioMem::input_buf, i);
-    if cp == '\n' {
-      cx = 0;
-      line_start = i + 1;
-    } else {
-      let adv = glyph_px(cp, size, 0);
-      if cx > 0 && cx + adv > max_w {
-        cx = adv;
-        line_start = i;
-      } else {
-        cx += adv;
-      }
-    }
-  }
-  if cur < len {
-    let cp_cur = buf_get_cp(StudioMem::input_buf, cur);
-    if cp_cur != '\n' {
-      let adv_cur = glyph_px(cp_cur, size, 0);
-      if cx > 0 && cx + adv_cur > max_w {
-        cx = 0;
-        line_start = cur;
-      }
-    }
-  }
-  let mut target = line_start;
-  if to_end {
-    let mut j = cur;
-    for _ in 0..8192 {
-      if j >= len { break; }
-      let cp = buf_get_cp(StudioMem::input_buf, j);
-      if cp == '\n' { break; }
-      let adv = glyph_px(cp, size, 0);
-      if cx > 0 && cx + adv > max_w { break; }
-      cx += adv;
-      j += 1;
-    }
-    target = j;
-  }
+  let packed = input_cursor_row_cx(cur, max_w, size);
+  let row = packed >> 20;
+  let lh = 20;
+  let target = if to_end {
+    hit_input_index_2d(100000, row * lh + lh / 2, 0, 0, max_w, size, lh)
+  } else {
+    hit_input_index_2d(0, row * lh + lh / 2, 0, 0, max_w, size, lh)
+  };
   StudioMem.cursor_pos = target;
   if !keep_sel { StudioMem.sel_anchor = target; }
   StudioMem.in_follow_cursor = 1;
@@ -681,7 +862,7 @@ pub fn start_new_dialog_for_project(p_idx: i64) -[Mem, Net]-> unit {
   scratch_reset();
   let sp = scratch_alloc(512);
   if sp >= 0 {
-    buf_set_str(sp, 500, "Начат новый чистый диалог в выбранном проекте. Напишите задачу по-русски — агент видит все файлы и сохранит беседу в общую историю!");
+    buf_set_str(sp, 500, tr_new_dialog_msg());
     append_message(1, sp, 0, 0, 0);
   }
   StudioMem.auto_scroll_bottom = 0;
@@ -695,7 +876,7 @@ pub fn start_gemini_async() -[Mem, Net]-> unit {
     let sp = scratch_alloc(512);
     if len == 0 && has_img {
       if sp >= 0 {
-        buf_set_str(sp, 500, "[Изображение] Проанализируй прикреплённое изображение.");
+        buf_set_str(sp, 500, tr_default_img_prompt());
         append_message(0, sp, 0, 0, 0);
       }
     } else {
@@ -715,7 +896,7 @@ pub fn start_gemini_async() -[Mem, Net]-> unit {
     if ok > 0 {
       StudioMem.ai_running = 1;
     } else if sp >= 0 {
-      buf_set_str(sp, 500, "Не удалось связаться с локальным демоном `infimum-agentd`. Запустите Infimum Code через лаунчер `infimum-code`.");
+      buf_set_str(sp, 500, tr_daemon_offline_msg());
       append_message(1, sp, 0, 0, 0);
     }
     let send_img_base = clamp_i64(StudioMem.img_pending_base, 0, 16);
@@ -734,6 +915,8 @@ pub fn start_gemini_async() -[Mem, Net]-> unit {
     StudioMem.sel_anchor = 0;
     StudioMem.in_scroll_y = 0;
     StudioMem.in_follow_cursor = 0;
+    undo_clear();
+    input_touch();
     StudioMem.auto_scroll_bottom = 1;
   }
 }
@@ -741,7 +924,12 @@ pub fn start_gemini_async() -[Mem, Net]-> unit {
 // --- Clipboard Export Implementations ---
 
 pub fn handle_paste_text(ptr: i64, len: i64) -[Mem]-> i64 {
-  input_delete_selection();
+  undo_checkpoint(2);
+  let c0 = StudioMem.cursor_pos;
+  let a0 = StudioMem.sel_anchor;
+  if c0 != a0 {
+    input_delete_range(min_i64(c0, a0), max_i64(c0, a0));
+  }
   let cur_len = input_len();
   let avail = clamp_i64(INPUT_MAX_CHARS - cur_len, 0, INPUT_MAX_CHARS);
   let n = clamp_i64(len, 0, CLIPBOARD_MAX_CHARS);
@@ -776,6 +964,7 @@ pub fn handle_paste_text(ptr: i64, len: i64) -[Mem]-> i64 {
     StudioMem.cursor_pos = pos + ins;
     StudioMem.sel_anchor = pos + ins;
     StudioMem.in_follow_cursor = 1;
+    input_touch();
   }
   ins
 }
@@ -841,8 +1030,10 @@ pub fn handle_copy_text() -[Mem]-> i64 {
 
 test "text_buf insert, delete, and 2D line wrap work" {
   buf_clear(StudioMem::input_buf);
+  undo_clear();
   StudioMem.cursor_pos = 0;
   StudioMem.sel_anchor = 0;
+  input_touch();
   input_insert_char('H');
   input_insert_char('i');
   input_insert_char('\n');
@@ -852,4 +1043,36 @@ test "text_buf insert, delete, and 2D line wrap work" {
   input_delete_range(1, 3);
   assert(input_len() == 2);
   assert(measure_input_lines(200, 16) == 1);
+}
+
+test "text_buf word navigation, selection, and undo/redo work" {
+  buf_clear(StudioMem::input_buf);
+  undo_clear();
+  StudioMem.cursor_pos = 0;
+  StudioMem.sel_anchor = 0;
+  StudioMem.tick = 100;
+  input_insert_char('a');
+  input_insert_char('b');
+  input_insert_char(' ');
+  input_insert_char('c');
+  input_insert_char('d');
+  assert(input_len() == 5);
+  assert(StudioMem.cursor_pos == 5);
+  // Ctrl+Left jumps over "cd" to index 3
+  input_move_word(-1, false);
+  assert(StudioMem.cursor_pos == 3);
+  // Double-click word select at index 4 selects "cd" (3..5)
+  input_select_word_at(4);
+  assert(StudioMem.sel_anchor == 3);
+  assert(StudioMem.cursor_pos == 5);
+  // Undo removes "cd", Redo restores it
+  assert(input_undo());
+  assert(input_len() == 3);
+  assert(input_redo());
+  assert(input_len() == 5);
+  // Ctrl+Backspace deletes "cd"
+  StudioMem.cursor_pos = 5;
+  StudioMem.sel_anchor = 5;
+  input_delete_word_left();
+  assert(input_len() == 3);
 }

@@ -1,6 +1,8 @@
 //! Native 1-Draw-Call `wgpu` SDF & HiDPI Unicode Renderer.
 
-use crate::atlas::GlyphAtlas;
+use crate::atlas::{
+    DynamicGlyphCache, GlyphAtlas, ATLAS_CELL_PX, ATLAS_COLS, STATIC_ATLAS_ROWS,
+};
 use crate::runtime::{ClipRect, GpuPrim, Mesh3DScene, MeshVertex3D, PointLight3D};
 use bytemuck::{Pod, Zeroable};
 use std::sync::Arc;
@@ -112,6 +114,10 @@ struct Uniforms {
     viewport: [f32; 2],
     legacy_ascii: u32,
     time_sec: f32,
+    atlas_cols: u32,
+    atlas_rows: u32,
+    _atlas_pad0: u32,
+    _atlas_pad1: u32,
     clips: [ClipRect; 16],
 }
 
@@ -146,8 +152,11 @@ pub struct GpuRenderer {
     start_time: Clock,
     uniform_buf: wgpu::Buffer,
     bind_group_layout: wgpu::BindGroupLayout,
+    atlas_tex: wgpu::Texture,
     atlas_view: wgpu::TextureView,
     atlas_sampler: wgpu::Sampler,
+    atlas_cache: DynamicGlyphCache,
+    resolved_prims: Vec<GpuPrim>,
     bind_group: wgpu::BindGroup,
     instance_buf: wgpu::Buffer,
     instance_capacity: usize,
@@ -311,15 +320,18 @@ impl GpuRenderer {
         };
         surface.configure(&device, &config);
 
-        // Upload HiDPI Unicode glyph atlas (R8Unorm)
-        let tex_size = wgpu::Extent3d {
-            width: atlas.width,
-            height: atlas.height,
-            depth_or_array_layers: 1,
-        };
+        // Upload HiDPI Unicode glyph atlas (R8Unorm) with dynamic LRU region for arbitrary Unicode
+        let max_dim = device.limits().max_texture_dimension_2d;
+        let dyn_rows = (max_dim / ATLAS_CELL_PX).clamp(32, 64);
+        let atlas_tex_w = ATLAS_COLS * ATLAS_CELL_PX;
+        let atlas_tex_h = dyn_rows * ATLAS_CELL_PX;
         let atlas_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("infimum-unicode-atlas"),
-            size: tex_size,
+            size: wgpu::Extent3d {
+                width: atlas_tex_w,
+                height: atlas_tex_h,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -327,6 +339,11 @@ impl GpuRenderer {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
+        let static_tex_size = wgpu::Extent3d {
+            width: atlas.width,
+            height: STATIC_ATLAS_ROWS * ATLAS_CELL_PX,
+            depth_or_array_layers: 1,
+        };
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &atlas_tex,
@@ -340,8 +357,9 @@ impl GpuRenderer {
                 bytes_per_row: Some(atlas.width),
                 rows_per_image: Some(atlas.height),
             },
-            tex_size,
+            static_tex_size,
         );
+        let atlas_cache = DynamicGlyphCache::new(ATLAS_COLS, dyn_rows);
         let atlas_view = atlas_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let atlas_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("infimum-atlas-sampler"),
@@ -354,6 +372,10 @@ impl GpuRenderer {
             viewport: [width as f32, height as f32],
             legacy_ascii: 0,
             time_sec: 0.0,
+            atlas_cols: atlas_cache.cols(),
+            atlas_rows: atlas_cache.rows(),
+            _atlas_pad0: 0,
+            _atlas_pad1: 0,
             clips: [ClipRect::default(); 16],
         };
         let uniform_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -802,8 +824,11 @@ impl GpuRenderer {
             start_time: Clock::now(),
             uniform_buf,
             bind_group_layout,
+            atlas_tex,
             atlas_view,
             atlas_sampler,
+            atlas_cache,
+            resolved_prims: Vec::new(),
             bind_group,
             instance_buf,
             instance_capacity: INITIAL_MAX_PRIMS,
@@ -1378,14 +1403,61 @@ impl GpuRenderer {
             viewport: [lw.max(1) as f32, lh.max(1) as f32],
             legacy_ascii: if show_splash { 0 } else { u32::from(legacy_ascii) },
             time_sec,
+            atlas_cols: self.atlas_cache.cols(),
+            atlas_rows: self.atlas_cache.rows(),
+            _atlas_pad0: 0,
+            _atlas_pad1: 0,
             clips: effective_clips,
         };
         self.queue
             .write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&uniforms));
 
-        if !effective_prims.is_empty() {
+        // Resolve dynamic Unicode glyph primitives (kind==1, raw_idx==255, w3==codepoint)
+        // on demand via the LRU atlas cache and upload only missing 64x64 tiles.
+        let has_dynamic_glyphs = effective_prims
+            .iter()
+            .any(|p| (p.meta & 0xF) == 1 && ((p.meta >> 4) & 0xFF) == 255);
+        let upload_prims: &[GpuPrim] = if has_dynamic_glyphs {
+            self.resolved_prims.clear();
+            self.resolved_prims.extend_from_slice(effective_prims);
+            for p in &mut self.resolved_prims {
+                let pmeta = p.meta;
+                if (pmeta & 0xF) == 1 && ((pmeta >> 4) & 0xFF) == 255 {
+                    let cp = p.w3 as u32;
+                    let style = ((pmeta >> 12) & 3).min(2) as u8;
+                    let (slot, tile_opt) = self.atlas_cache.resolve(cp, style);
+                    if let Some((tx, ty, tile)) = tile_opt {
+                        self.queue.write_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                texture: &self.atlas_tex,
+                                mip_level: 0,
+                                origin: wgpu::Origin3d { x: tx, y: ty, z: 0 },
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            &tile,
+                            wgpu::TexelCopyBufferLayout {
+                                offset: 0,
+                                bytes_per_row: Some(ATLAS_CELL_PX),
+                                rows_per_image: Some(ATLAS_CELL_PX),
+                            },
+                            wgpu::Extent3d {
+                                width: ATLAS_CELL_PX,
+                                height: ATLAS_CELL_PX,
+                                depth_or_array_layers: 1,
+                            },
+                        );
+                    }
+                    p.meta = 1 | ((style as u32) << 12) | (1 << 14) | ((slot & 2047) << 15);
+                }
+            }
+            &self.resolved_prims
+        } else {
+            effective_prims
+        };
+
+        if !upload_prims.is_empty() {
             self.queue
-                .write_buffer(&self.instance_buf, 0, bytemuck::cast_slice(effective_prims));
+                .write_buffer(&self.instance_buf, 0, bytemuck::cast_slice(upload_prims));
         }
 
         // Upload 3D Mesh scene buffers if active

@@ -23,6 +23,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{DeviceEvent, DeviceId, ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
@@ -278,6 +279,8 @@ struct InfimumWebApp {
     m_clicked: i32,
     wheel_dy: i32,
     scroll_vel: f32,
+    dirty_frames: u8,
+    last_redraw: Instant,
     keys_held: i32,
     window_focused: bool,
     is_3d_app: bool,
@@ -466,8 +469,11 @@ impl ApplicationHandler for InfimumWebApp {
                 let sf = self.window.as_ref().map(|w| w.scale_factor()).unwrap_or(1.0);
                 self.mx = (position.x / sf).round() as i32;
                 self.my = (position.y / sf).round() as i32;
+                self.dirty_frames = self.dirty_frames.max(2);
             }
-            WindowEvent::MouseInput { state, button, .. } => match button {
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.dirty_frames = self.dirty_frames.max(3);
+                match button {
                 MouseButton::Left => {
                     if state == ElementState::Pressed {
                         self.m_down = 1;
@@ -482,26 +488,31 @@ impl ApplicationHandler for InfimumWebApp {
                     self.key_queue.push_back((0, KeySpecial::RightClick as i32));
                 }
                 _ => {}
-            },
+                }
+            }
             WindowEvent::MouseWheel { delta, .. } => {
                 match delta {
                     MouseScrollDelta::LineDelta(_, y) => {
-                        let impulse = -y * 42.0;
+                        let impulse = -y * 12.0;
                         if impulse * self.scroll_vel < 0.0 {
                             self.scroll_vel = 0.0;
                         }
-                        self.scroll_vel = (self.scroll_vel + impulse).clamp(-360.0, 360.0);
+                        self.scroll_vel = (self.scroll_vel + impulse).clamp(-110.0, 110.0);
                     }
                     MouseScrollDelta::PixelDelta(pos) => {
-                        let dy = -(pos.y as f32);
-                        let direct = (dy * 1.4).round() as i32;
+                        let dy = -(pos.y as f32) * 0.50;
+                        let direct = dy.round().clamp(-80.0, 80.0) as i32;
                         self.wheel_dy = self.wheel_dy.saturating_add(direct);
-                        let impulse = dy * 0.35;
+                        let impulse = dy * 0.15;
                         if impulse * self.scroll_vel < 0.0 {
                             self.scroll_vel = 0.0;
                         }
-                        self.scroll_vel = (self.scroll_vel + impulse).clamp(-360.0, 360.0);
+                        self.scroll_vel = (self.scroll_vel + impulse).clamp(-90.0, 90.0);
                     }
+                }
+                self.dirty_frames = self.dirty_frames.max(4);
+                if let Some(win) = &self.window {
+                    win.request_redraw();
                 }
             }
             WindowEvent::ModifiersChanged(mods) => {
@@ -644,6 +655,47 @@ impl ApplicationHandler for InfimumWebApp {
                             let _ = self.clipboard.write_text(&sel);
                         }
                         self.key_queue.push_back((0, KeySpecial::CtrlX as i32));
+                    } else if phys == PhysicalKey::Code(KeyCode::KeyZ) || l == "z" || l == "я" {
+                        self.key_queue.push_back((
+                            0,
+                            if shift {
+                                KeySpecial::CtrlY as i32
+                            } else {
+                                KeySpecial::CtrlZ as i32
+                            },
+                        ));
+                    } else if phys == PhysicalKey::Code(KeyCode::KeyY) || l == "y" || l == "н" {
+                        self.key_queue.push_back((0, KeySpecial::CtrlY as i32));
+                    } else if matches!(event.logical_key, Key::Named(NamedKey::ArrowLeft))
+                        || phys == PhysicalKey::Code(KeyCode::ArrowLeft)
+                    {
+                        self.key_queue.push_back((
+                            0,
+                            if shift {
+                                KeySpecial::CtrlShiftLeft as i32
+                            } else {
+                                KeySpecial::CtrlLeft as i32
+                            },
+                        ));
+                    } else if matches!(event.logical_key, Key::Named(NamedKey::ArrowRight))
+                        || phys == PhysicalKey::Code(KeyCode::ArrowRight)
+                    {
+                        self.key_queue.push_back((
+                            0,
+                            if shift {
+                                KeySpecial::CtrlShiftRight as i32
+                            } else {
+                                KeySpecial::CtrlRight as i32
+                            },
+                        ));
+                    } else if matches!(event.logical_key, Key::Named(NamedKey::Backspace))
+                        || phys == PhysicalKey::Code(KeyCode::Backspace)
+                    {
+                        self.key_queue.push_back((0, KeySpecial::CtrlBackspace as i32));
+                    } else if matches!(event.logical_key, Key::Named(NamedKey::Delete))
+                        || phys == PhysicalKey::Code(KeyCode::Delete)
+                    {
+                        self.key_queue.push_back((0, KeySpecial::CtrlDelete as i32));
                     } else if matches!(event.logical_key, Key::Named(NamedKey::Home))
                         || phys == PhysicalKey::Code(KeyCode::Home)
                     {
@@ -666,6 +718,10 @@ impl ApplicationHandler for InfimumWebApp {
                                 KeySpecial::CtrlEnd as i32
                             },
                         ));
+                    }
+                    self.dirty_frames = self.dirty_frames.max(3);
+                    if let Some(win) = &self.window {
+                        win.request_redraw();
                     }
                     return;
                 }
@@ -803,35 +859,89 @@ impl ApplicationHandler for InfimumWebApp {
             }
             WindowEvent::RedrawRequested => {
                 if let (Some(gpu), Some(win)) = (&mut self.gpu, &self.window) {
-                    // Coalesce rapid printable keypresses (e.g. ydotool/wtype voice dictation) into a single paste burst.
-                    if self.key_queue.len() >= 2
-                        && self.key_queue.front().map(|&(c, s)| c >= 32 && s == 0).unwrap_or(false)
-                    {
-                        let mut burst = String::new();
-                        while let Some(&(c, s)) = self.key_queue.front() {
-                            if c >= 32 && s == 0 {
-                                if let Some(ch) = char::from_u32(c as u32) {
-                                    burst.push(ch);
+                    // Drain buffered typing & navigation keys instantaneously before rendering.
+                    let mut key_char = 0;
+                    let mut key_special = 0;
+                    if self.runtime.has_fast_key_handler() {
+                        let mut processed = 0usize;
+                        while processed < 32 {
+                            let Some(&(front_ch, front_sp)) = self.key_queue.front() else {
+                                break;
+                            };
+                            if front_ch >= 32 && front_sp == 0 {
+                                let mut burst = String::new();
+                                while let Some(&(c, s)) = self.key_queue.front() {
+                                    if c >= 32 && s == 0 {
+                                        if let Some(ch) = char::from_u32(c as u32) {
+                                            burst.push(ch);
+                                        }
+                                        self.key_queue.pop_front();
+                                        processed += 1;
+                                        if processed >= 32 {
+                                            break;
+                                        }
+                                    } else {
+                                        break;
+                                    }
                                 }
-                                self.key_queue.pop_front();
+                                if burst.chars().count() >= 2 {
+                                    self.runtime.paste_text(&burst);
+                                    continue;
+                                } else if let Some(ch) = burst.chars().next() {
+                                    if self.runtime.handle_key_fast(ch as i32, 0) == Some(true) {
+                                        continue;
+                                    }
+                                    key_char = ch as i32;
+                                    key_special = 0;
+                                    break;
+                                }
                             } else {
+                                self.key_queue.pop_front();
+                                processed += 1;
+                                if self.runtime.handle_key_fast(front_ch, front_sp) == Some(true) {
+                                    continue;
+                                }
+                                key_char = front_ch;
+                                key_special = front_sp;
                                 break;
                             }
                         }
-                        if !burst.is_empty() {
-                            self.runtime.paste_text(&burst);
+                    } else {
+                        if self.key_queue.len() >= 2
+                            && self.key_queue.front().map(|&(c, s)| c >= 32 && s == 0).unwrap_or(false)
+                        {
+                            let mut burst = String::new();
+                            while let Some(&(c, s)) = self.key_queue.front() {
+                                if c >= 32 && s == 0 {
+                                    if let Some(ch) = char::from_u32(c as u32) {
+                                        burst.push(ch);
+                                    }
+                                    self.key_queue.pop_front();
+                                } else {
+                                    break;
+                                }
+                            }
+                            if !burst.is_empty() {
+                                self.runtime.paste_text(&burst);
+                            }
+                        }
+                        if let Some((c, s)) = self.key_queue.pop_front() {
+                            key_char = c;
+                            key_special = s;
                         }
                     }
 
-                    if self.scroll_vel.abs() >= 0.6 {
+                    if self.scroll_vel.abs() >= 0.4 {
                         self.wheel_dy = self.wheel_dy.saturating_add(self.scroll_vel.round() as i32);
-                        self.scroll_vel *= 0.86;
-                        if self.scroll_vel.abs() < 0.6 {
+                        self.scroll_vel *= 0.76;
+                        if self.scroll_vel.abs() < 0.4 {
                             self.scroll_vel = 0.0;
                         }
                     }
-
-                    let (key_char, key_special) = self.key_queue.pop_front().unwrap_or((0, 0));
+                    self.last_redraw = Instant::now();
+                    if self.dirty_frames > 0 {
+                        self.dirty_frames -= 1;
+                    }
                     if key_special == KeySpecial::Escape as i32 && self.pointer_locked {
                         let _ = win.set_cursor_grab(CursorGrabMode::None);
                         win.set_cursor_visible(true);
@@ -1045,9 +1155,32 @@ impl ApplicationHandler for InfimumWebApp {
         }
     }
 
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
-        if let Some(win) = &self.window {
-            win.request_redraw();
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let needs_fast_loop = self.is_3d_app
+            || self.pointer_locked
+            || !self.key_queue.is_empty()
+            || self.scroll_vel.abs() >= 0.4
+            || self.wheel_dy != 0
+            || self.m_down != 0
+            || self.m_clicked != 0
+            || self.dirty_frames > 0;
+        if needs_fast_loop {
+            event_loop.set_control_flow(ControlFlow::Poll);
+            if let Some(win) = &self.window {
+                win.request_redraw();
+            }
+        } else {
+            let next_tick = self.last_redraw + Duration::from_millis(60);
+            if Instant::now() >= next_tick {
+                if let Some(win) = &self.window {
+                    win.request_redraw();
+                }
+                event_loop.set_control_flow(ControlFlow::WaitUntil(
+                    Instant::now() + Duration::from_millis(60),
+                ));
+            } else {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(next_tick));
+            }
         }
     }
 }
@@ -1193,6 +1326,8 @@ fn main() {
         m_clicked: 0,
         wheel_dy: 0,
         scroll_vel: 0.0,
+        dirty_frames: 4,
+        last_redraw: Instant::now(),
         keys_held: 0,
         window_focused: true,
         is_3d_app: false,

@@ -1247,9 +1247,10 @@ fn bridge_settings_wire_and_json_roundtrip() {
     s.model_idx = 5;
     s.dev_mode = true;
     s.confirm_external_mutations = false;
+    s.lang_id = 1;
 
     let wire_get = s.to_ifm_wire(true, s.dev_mode);
-    assert_eq!(wire_get, "1 1 125 2 5 1 0 0\n");
+    assert_eq!(wire_get, "1 1 125 2 5 1 0 0 1\n");
     assert_eq!(s.to_ifm_wire(false, false), "0\n");
 
     let wire_put = wire_get.strip_prefix("1 ").unwrap();
@@ -1260,6 +1261,7 @@ fn bridge_settings_wire_and_json_roundtrip() {
     assert_eq!(decoded.model_idx, 5);
     assert!(decoded.dev_mode);
     assert!(!decoded.confirm_external_mutations);
+    assert_eq!(decoded.lang_id, 1);
 
     let j = decoded.to_json();
     let merged = NativeSettings::from_json_merge(&j, NativeSettings::default());
@@ -1460,6 +1462,7 @@ fn turbo_mode_policy_and_bridge_roundtrip_work() {
         dev_mode: true,
         confirm_external_mutations: false,
         turbo_mode: true,
+        lang_id: 2,
     };
     let wire = s.to_ifm_wire(true, true);
     let parts: Vec<&str> = wire.split_whitespace().collect();
@@ -1471,6 +1474,7 @@ fn turbo_mode_policy_and_bridge_roundtrip_work() {
     assert!(decoded.turbo_mode);
     assert!(decoded.dev_mode);
     assert!(!decoded.confirm_external_mutations);
+    assert_eq!(decoded.lang_id, 2);
     assert_eq!(crate::bridge_gen::APPROVAL_DECISION_ALLOW_ALWAYS, 2);
 }
 

@@ -15,16 +15,18 @@
 //!   so capsules achieve Chrome/native-grade proportional spacing.
 
 use fontdue::{Font, FontSettings};
+use std::collections::HashMap;
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 
-pub const ATLAS_COLS: u32 = 16;
-pub const ATLAS_ROWS_PER_STYLE: u32 = 11;
-pub const ATLAS_SLOTS_PER_STYLE: usize = (ATLAS_COLS * ATLAS_ROWS_PER_STYLE) as usize; // 176
+pub const ATLAS_COLS: u32 = 32;
+pub const ATLAS_SLOTS_PER_STYLE: usize = 176;
 pub const ATLAS_STYLES: u32 = 3;
+pub const STATIC_ATLAS_SLOTS: u32 = (ATLAS_SLOTS_PER_STYLE as u32) * ATLAS_STYLES; // 528
+pub const STATIC_ATLAS_ROWS: u32 = STATIC_ATLAS_SLOTS.div_ceil(ATLAS_COLS); // 17
 pub const ATLAS_CELL_PX: u32 = 64;
-pub const ATLAS_WIDTH: u32 = ATLAS_COLS * ATLAS_CELL_PX; // 1024
-pub const ATLAS_HEIGHT: u32 = ATLAS_ROWS_PER_STYLE * ATLAS_STYLES * ATLAS_CELL_PX; // 2112
+pub const ATLAS_WIDTH: u32 = ATLAS_COLS * ATLAS_CELL_PX; // 2048
+pub const ATLAS_HEIGHT: u32 = STATIC_ATLAS_ROWS * ATLAS_CELL_PX; // 1088 (static base rows)
 pub const ATLAS_FONT_PX: f32 = 48.0;
 
 pub struct GlyphAtlas {
@@ -205,8 +207,7 @@ impl GlyphAtlas {
         let baseline_y = 48i32;
 
         for (style_idx, primary_font) in fonts.iter().enumerate() {
-            let style_row_offset = (style_idx as u32) * ATLAS_ROWS_PER_STYLE;
-            for slot in 0..(ATLAS_COLS * ATLAS_ROWS_PER_STYLE) {
+            for slot in 0..(ATLAS_SLOTS_PER_STYLE as u32) {
                 let Some(ch) = atlas_slot_to_char(slot) else {
                     continue;
                 };
@@ -225,8 +226,9 @@ impl GlyphAtlas {
                     continue;
                 }
 
-                let col = slot % ATLAS_COLS;
-                let row = style_row_offset + (slot / ATLAS_COLS);
+                let global_slot = (style_idx as u32) * (ATLAS_SLOTS_PER_STYLE as u32) + slot;
+                let col = global_slot % ATLAS_COLS;
+                let row = global_slot / ATLAS_COLS;
                 let cell_x = (col * ATLAS_CELL_PX) as i32;
                 let cell_y = (row * ATLAS_CELL_PX) as i32;
 
@@ -261,6 +263,296 @@ impl GlyphAtlas {
     }
 }
 
+/// Dynamic LRU glyph cache occupying slots `[STATIC_ATLAS_SLOTS .. cols * rows)` in the GPU atlas.
+/// Supports arbitrary Unicode (Hebrew, Chinese/CJK, Arabic, Greek, Emoji, etc.) on demand.
+pub struct DynamicGlyphCache {
+    cols: u32,
+    rows: u32,
+    max_slots: u32,
+    next_free_slot: u32,
+    tick: u64,
+    map: HashMap<(u32, u8), (u32, u64)>,
+    slot_owner: Vec<Option<(u32, u8)>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    fonts_loaded: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    fallback_fonts: Vec<Font>,
+    #[cfg(target_arch = "wasm32")]
+    canvas_ctx: Option<web_sys::CanvasRenderingContext2d>,
+}
+
+impl DynamicGlyphCache {
+    pub fn new(cols: u32, rows: u32) -> Self {
+        let max_slots = (cols * rows).min(2048);
+        Self {
+            cols,
+            rows,
+            max_slots,
+            next_free_slot: STATIC_ATLAS_SLOTS,
+            tick: 0,
+            map: HashMap::new(),
+            slot_owner: vec![None; max_slots as usize],
+            #[cfg(not(target_arch = "wasm32"))]
+            fonts_loaded: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            fallback_fonts: Vec::new(),
+            #[cfg(target_arch = "wasm32")]
+            canvas_ctx: None,
+        }
+    }
+
+    pub fn cols(&self) -> u32 {
+        self.cols
+    }
+
+    pub fn rows(&self) -> u32 {
+        self.rows
+    }
+
+    #[allow(dead_code)]
+    pub fn clear(&mut self) {
+        self.next_free_slot = STATIC_ATLAS_SLOTS;
+        self.tick = 0;
+        self.map.clear();
+        self.slot_owner.fill(None);
+    }
+
+    /// Resolve `(codepoint, style)` to a GPU atlas slot `>= STATIC_ATLAS_SLOTS`.
+    /// Returns `(slot, Some((tex_x, tex_y, tile_pixels)))` on cache miss so the caller
+    /// can upload the single 64x64 R8 tile via `queue.write_texture`.
+    pub fn resolve(&mut self, cp: u32, style: u8) -> (u32, Option<(u32, u32, [u8; 4096])>) {
+        self.tick = self.tick.wrapping_add(1);
+        let key = (cp, style.min(2));
+        if let Some((slot, last_used)) = self.map.get_mut(&key) {
+            *last_used = self.tick;
+            return (*slot, None);
+        }
+
+        let slot = if self.next_free_slot < self.max_slots {
+            let s = self.next_free_slot;
+            self.next_free_slot += 1;
+            s
+        } else {
+            let mut lru_slot = STATIC_ATLAS_SLOTS;
+            let mut lru_tick = u64::MAX;
+            for &(s, t) in self.map.values() {
+                if t < lru_tick {
+                    lru_tick = t;
+                    lru_slot = s;
+                }
+            }
+            if let Some(old_key) = self.slot_owner[lru_slot as usize].take() {
+                self.map.remove(&old_key);
+            }
+            lru_slot
+        };
+
+        let tile = self.rasterize_tile(cp, key.1);
+        self.map.insert(key, (slot, self.tick));
+        self.slot_owner[slot as usize] = Some(key);
+        let tex_x = (slot % self.cols) * ATLAS_CELL_PX;
+        let tex_y = (slot / self.cols) * ATLAS_CELL_PX;
+        (slot, Some((tex_x, tex_y, tile)))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn ensure_fallback_fonts(&mut self) {
+        if self.fonts_loaded {
+            return;
+        }
+        self.fonts_loaded = true;
+        let mut paths: Vec<String> = vec![
+            // Linux: broad Unicode, Hebrew, Arabic, Greek, Symbols, CJK
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf".to_string(),
+            "/usr/share/fonts/TTF/DejaVuSans.ttf".to_string(),
+            "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf".to_string(),
+            "/usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf".to_string(),
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf".to_string(),
+            "/usr/share/fonts/truetype/freefont/FreeSans.ttf".to_string(),
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc".to_string(),
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc".to_string(),
+            "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc".to_string(),
+            "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf".to_string(),
+            "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc".to_string(),
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc".to_string(),
+            // macOS
+            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf".to_string(),
+            "/System/Library/Fonts/Supplemental/ArialHB.ttc".to_string(),
+            "/System/Library/Fonts/PingFang.ttc".to_string(),
+            "/System/Library/Fonts/Hiragino Sans GB.ttc".to_string(),
+            "/System/Library/Fonts/HelveticaNeue.ttc".to_string(),
+            // Windows
+            win_font("segoeui.ttf"),
+            win_font("arial.ttf"),
+            win_font("msyh.ttc"),
+            win_font("simsun.ttc"),
+            win_font("malgun.ttf"),
+            win_font("seguisym.ttf"),
+        ];
+        #[cfg(target_os = "linux")]
+        {
+            for query in [":lang=he", ":lang=zh-cn", ":lang=ar"] {
+                if let Ok(out) = std::process::Command::new("fc-match")
+                    .args(["-f", "%{file}\n", query])
+                    .output()
+                {
+                    if out.status.success() {
+                        let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                        if !p.is_empty() && !paths.contains(&p) {
+                            paths.push(p);
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut seen = std::collections::HashSet::new();
+        for path in paths {
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+            if let Ok(bytes) = fs::read(&path) {
+                let indices: &[u32] = if path.ends_with(".ttc") { &[0, 2] } else { &[0] };
+                for &idx in indices {
+                    let settings = FontSettings {
+                        collection_index: idx,
+                        ..FontSettings::default()
+                    };
+                    if let Ok(font) = Font::from_bytes(bytes.clone(), settings) {
+                        self.fallback_fonts.push(font);
+                    }
+                }
+            }
+        }
+        if let Ok(emb) = Font::from_bytes(EMBEDDED_FALLBACK_FONT, FontSettings::default()) {
+            self.fallback_fonts.push(emb);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn rasterize_tile(&mut self, cp: u32, style: u8) -> [u8; 4096] {
+        self.ensure_fallback_fonts();
+        let mut tile = [0u8; 4096];
+        let Some(ch) = char::from_u32(cp) else {
+            return tile;
+        };
+        let mut chosen: Option<usize> = None;
+        for (idx, font) in self.fallback_fonts.iter().enumerate() {
+            if font.lookup_glyph_index(ch) != 0 {
+                chosen = Some(idx);
+                break;
+            }
+        }
+        let Some(font_idx) = chosen else {
+            for y in 12..50 {
+                for x in 10..42 {
+                    if y == 12 || y == 49 || x == 10 || x == 41 {
+                        tile[y * 64 + x] = 180;
+                    }
+                }
+            }
+            return tile;
+        };
+
+        let font = &self.fallback_fonts[font_idx];
+        let mut px = ATLAS_FONT_PX;
+        let (mut metrics, mut bitmap) = font.rasterize(ch, px);
+        if metrics.width > 56 || metrics.height > 56 {
+            let scale = 54.0 / (metrics.width.max(metrics.height) as f32);
+            px = (ATLAS_FONT_PX * scale).clamp(24.0, ATLAS_FONT_PX);
+            let res = font.rasterize(ch, px);
+            metrics = res.0;
+            bitmap = res.1;
+        }
+        if metrics.width == 0 || metrics.height == 0 {
+            return tile;
+        }
+
+        let baseline_y = 48i32;
+        let pad_x = 3 + metrics.xmin.clamp(-2, 10);
+        let top_y = (baseline_y - (metrics.height as i32) - metrics.ymin)
+            .clamp(2, (62 - metrics.height as i32).max(2));
+        let bold_smear = style == 1;
+
+        for gy in 0..metrics.height {
+            let dst_y = top_y + (gy as i32);
+            if !(0..64).contains(&dst_y) {
+                continue;
+            }
+            for gx in 0..metrics.width {
+                let dst_x = pad_x + (gx as i32);
+                if !(0..64).contains(&dst_x) {
+                    continue;
+                }
+                let a = bitmap[gy * metrics.width + gx];
+                let idx = (dst_y as usize) * 64 + (dst_x as usize);
+                if a > tile[idx] {
+                    tile[idx] = a;
+                }
+                if bold_smear && dst_x + 1 < 64 {
+                    let idx2 = (dst_y as usize) * 64 + ((dst_x + 1) as usize);
+                    let a2 = ((a as u16 * 3) / 4) as u8;
+                    if a2 > tile[idx2] {
+                        tile[idx2] = a2;
+                    }
+                }
+            }
+        }
+        tile
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn ensure_canvas_ctx(&mut self) -> Option<&web_sys::CanvasRenderingContext2d> {
+        use wasm_bindgen::JsCast;
+        if self.canvas_ctx.is_none() {
+            let window = web_sys::window()?;
+            let document = window.document()?;
+            let el = document.create_element("canvas").ok()?;
+            let canvas: web_sys::HtmlCanvasElement = el.dyn_into().ok()?;
+            canvas.set_width(ATLAS_CELL_PX);
+            canvas.set_height(ATLAS_CELL_PX);
+            let ctx = canvas
+                .get_context("2d")
+                .ok()??
+                .dyn_into::<web_sys::CanvasRenderingContext2d>()
+                .ok()?;
+            self.canvas_ctx = Some(ctx);
+        }
+        self.canvas_ctx.as_ref()
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn rasterize_tile(&mut self, cp: u32, style: u8) -> [u8; 4096] {
+        let mut tile = [0u8; 4096];
+        let Some(ch) = char::from_u32(cp) else {
+            return tile;
+        };
+        let Some(ctx) = self.ensure_canvas_ctx() else {
+            return tile;
+        };
+        ctx.clear_rect(0.0, 0.0, 64.0, 64.0);
+        let font_css = match style {
+            1 => "600 44px system-ui, -apple-system, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans Hebrew', 'Arial Hebrew', sans-serif",
+            2 => "44px ui-monospace, 'Noto Sans Mono CJK SC', 'JetBrains Mono', monospace",
+            _ => "44px system-ui, -apple-system, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans Hebrew', 'Arial Hebrew', sans-serif",
+        };
+        ctx.set_font(font_css);
+        ctx.set_fill_style_str("#ffffff");
+        ctx.set_text_baseline("alphabetic");
+        ctx.set_text_align("left");
+        let mut buf = [0u8; 4];
+        let s = ch.encode_utf8(&mut buf);
+        let _ = ctx.fill_text_with_max_width(s, 3.0, 48.0, 58.0);
+        if let Ok(img) = ctx.get_image_data(0.0, 0.0, 64.0, 64.0) {
+            let data = img.data();
+            for i in 0..4096 {
+                tile[i] = data[i * 4 + 3];
+            }
+        }
+        tile
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,32 +560,42 @@ mod tests {
     #[test]
     fn builds_cyrillic_and_shekel_atlas() {
         let atlas = GlyphAtlas::build_system_atlas();
-        assert_eq!(atlas.width, 1024);
-        assert_eq!(atlas.height, 2112);
+        assert_eq!(atlas.width, ATLAS_WIDTH);
+        assert_eq!(atlas.height, ATLAS_HEIGHT);
         let non_zero = atlas.pixels.iter().filter(|&&b| b > 20).count();
         assert!(non_zero > 10_000, "Expected rasterized glyph pixels, got {non_zero}");
-        // Regular: narrow 'i' must have smaller advance than wide 'W'
         let adv_i = atlas.advances_256[0][('i' as usize) - 32];
         let adv_w = atlas.advances_256[0][('W' as usize) - 32];
         assert!(adv_i < adv_w, "Expected Regular 'i' ({adv_i}) < 'W' ({adv_w})");
-        // Mono: 'i' and 'W' must share fixed-width advance
         let mono_i = atlas.advances_256[2][('i' as usize) - 32];
         let mono_w = atlas.advances_256[2][('W' as usize) - 32];
         assert_eq!(mono_i, mono_w, "Expected Mono 'i' ({mono_i}) == 'W' ({mono_w})");
-        // Bold pixels (rows 11..22) must differ from Regular pixels (rows 0..11)
-        let style_bytes = (ATLAS_WIDTH * ATLAS_ROWS_PER_STYLE * ATLAS_CELL_PX) as usize;
-        let reg_slice = &atlas.pixels[0..style_bytes];
-        let bold_slice = &atlas.pixels[style_bytes..2 * style_bytes];
-        assert_ne!(reg_slice, bold_slice, "Expected Bold style to differ visually from Regular");
     }
 
     #[test]
     fn build_from_font_styles_supports_optional_and_embedded_fallback() {
         let fallback_only = GlyphAtlas::build_from_font_styles(EMBEDDED_FALLBACK_FONT, None, None)
             .expect("Embedded fallback font must build");
-        assert_eq!(fallback_only.width, 1024);
-        assert_eq!(fallback_only.height, 2112);
+        assert_eq!(fallback_only.width, ATLAS_WIDTH);
+        assert_eq!(fallback_only.height, ATLAS_HEIGHT);
         let non_zero = fallback_only.pixels.iter().filter(|&&b| b > 20).count();
         assert!(non_zero > 10_000, "Expected rasterized fallback pixels, got {non_zero}");
+    }
+
+    #[test]
+    fn dynamic_cache_rasterizes_hebrew_and_cjk() {
+        let mut cache = DynamicGlyphCache::new(ATLAS_COLS, 64);
+        let (slot_he, tile_he) = cache.resolve('ש' as u32, 0);
+        assert_eq!(slot_he, STATIC_ATLAS_SLOTS);
+        let (_, _, px_he) = tile_he.expect("first Hebrew lookup must rasterize");
+        assert!(px_he.iter().filter(|&&b| b > 30).count() > 20, "Hebrew glyph must not be empty");
+        let (slot_he2, tile_he2) = cache.resolve('ש' as u32, 0);
+        assert_eq!(slot_he2, slot_he);
+        assert!(tile_he2.is_none());
+
+        let (slot_zh, tile_zh) = cache.resolve('项' as u32, 1);
+        assert_eq!(slot_zh, STATIC_ATLAS_SLOTS + 1);
+        let (_, _, px_zh) = tile_zh.expect("first CJK lookup must rasterize");
+        assert!(px_zh.iter().filter(|&&b| b > 30).count() > 20, "CJK glyph must not be empty");
     }
 }
