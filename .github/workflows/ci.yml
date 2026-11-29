@@ -10,15 +10,26 @@ permissions:
 
 jobs:
   workspace-verify-and-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install Z3 SMT solver & system graphics deps
         run: |
-          sudo apt-get update
-          sudo apt-get install -y z3 libasound2-dev libwayland-dev libxkbcommon-dev
+          for attempt in 1 2 3 4; do
+            if sudo apt-get update -o Acquire::Retries=5 -o Acquire::http::Timeout=30 \
+              && sudo apt-get install -y --fix-missing -o Acquire::Retries=5 -o Acquire::http::Timeout=30 \
+                z3 libasound2-dev libwayland-dev libxkbcommon-dev; then
+              break
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "ERROR: apt-get install failed after 4 attempts" >&2
+              exit 1
+            fi
+            echo "apt-get attempt $attempt failed; retrying in $((attempt * 5))s..."
+            sleep $((attempt * 5))
+          done
 
       - name: Install Rust toolchain & wasm32 target
         uses: dtolnay/rust-toolchain@stable

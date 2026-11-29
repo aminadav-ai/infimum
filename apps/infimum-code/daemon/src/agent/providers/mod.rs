@@ -82,7 +82,36 @@ pub(in crate::agent) fn render_studio_system_prompt(
             "\n\nРЕЖИМ РАЗРАБОТЧИКА (Developer Mode): ВКЛЮЧЁН. Доступны сетевые операции `git_tool` (`fetch`/`pull`/`push`), GitHub CLI (`gh_cli`), Cloudflare Wrangler (`wrangler_cli`), загрузка веб-страниц (`web_fetch`) и веб-поиск через Gemini Search grounding (`web_search`).\n",
         );
     }
+    if let Some(agents_md) = load_project_agents_md(proj_dir) {
+        rendered.push_str("\n\nPROJECT RULES (AGENTS.md):\n");
+        rendered.push_str(&agents_md);
+        rendered.push('\n');
+    }
     rendered
+}
+
+const MAX_AGENTS_MD_BYTES: usize = 8192;
+
+fn load_project_agents_md(proj_dir: &Path) -> Option<String> {
+    for rel in ["AGENTS.md", ".agents/AGENTS.md"] {
+        let p = proj_dir.join(rel);
+        let Ok(raw) = fs::read_to_string(&p) else {
+            continue;
+        };
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.len() <= MAX_AGENTS_MD_BYTES {
+            return Some(trimmed.to_string());
+        }
+        let mut end = MAX_AGENTS_MD_BYTES;
+        while end > 0 && !trimmed.is_char_boundary(end) {
+            end -= 1;
+        }
+        return Some(format!("{}\n...(truncated)", &trimmed[..end]));
+    }
+    None
 }
 
 /// Pure Infimum-compiled agent core module (`agent_core.ifm -> agent_core.ifw`),
@@ -197,4 +226,26 @@ pub(super) fn write_private_temp_file(path: &Path, content: &str) {
 pub(crate) fn test_cmd_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
+}
+
+#[cfg(test)]
+mod agents_md_tests {
+    use super::*;
+
+    #[test]
+    fn renders_project_agents_md_when_present() {
+        let tmp = std::env::temp_dir().join(format!(
+            "infimum_agents_md_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("AGENTS.md"), "Always verify GitHub Actions after push.").unwrap();
+
+        let prompt = render_studio_system_prompt(&tmp, "", "", false, false);
+        assert!(prompt.contains("PROJECT RULES (AGENTS.md):"));
+        assert!(prompt.contains("Always verify GitHub Actions after push."));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }
