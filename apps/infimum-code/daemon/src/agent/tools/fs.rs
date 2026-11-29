@@ -73,6 +73,50 @@ pub(in crate::agent) fn find_nearest_lines(content: &str, target: &str, max_n: u
         .collect()
 }
 
+fn find_matching_line_numbers(content: &str, target: &str, max_n: usize) -> Vec<usize> {
+    if target.is_empty() {
+        return Vec::new();
+    }
+    content
+        .match_indices(target)
+        .take(max_n)
+        .map(|(byte_idx, _)| content[..byte_idx].bytes().filter(|&b| b == b'\n').count() + 1)
+        .collect()
+}
+
+fn compute_updated_line_ranges(
+    existing: &str,
+    edits: &[(String, String)],
+    replace_all: bool,
+) -> Vec<String> {
+    let mut spans: Vec<(usize, usize, usize)> = Vec::new();
+    for (target, replacement) in edits {
+        if target.is_empty() {
+            continue;
+        }
+        let old_nl = target.bytes().filter(|&b| b == b'\n').count();
+        let new_nl = replacement.bytes().filter(|&b| b == b'\n').count();
+        if replace_all {
+            for (pos, _) in existing.match_indices(target) {
+                spans.push((pos, old_nl, new_nl));
+            }
+        } else if let Some(pos) = existing.find(target) {
+            spans.push((pos, old_nl, new_nl));
+        }
+    }
+    spans.sort_by_key(|(pos, _, _)| *pos);
+    let mut ranges: Vec<String> = Vec::with_capacity(spans.len().min(16));
+    let mut line_delta: isize = 0;
+    for (pos, old_nl, new_nl) in spans.into_iter().take(16) {
+        let orig_start = existing[..pos].bytes().filter(|&b| b == b'\n').count() as isize + 1;
+        let new_start = (orig_start + line_delta).max(1) as usize;
+        let new_end = new_start + new_nl;
+        ranges.push(format!("{new_start}..{new_end}"));
+        line_delta += new_nl as isize - old_nl as isize;
+    }
+    ranges
+}
+
 fn apply_batch_edits_large_fallback(
     existing: &str,
     edits: &[(String, String)],
@@ -549,22 +593,38 @@ pub(in crate::agent) fn tool_edit_project_file(default_proj: &Path, args: &Value
                     "nearest_lines": nearest,
                 })
             } else if count > 1 && !replace_all {
+                let matching_lines = find_matching_line_numbers(&existing, target, 10);
                 json!({
                     "ok": false,
-                    "error": format!("Target matched {count} places; include more surrounding lines or pass replace_all=true")
+                    "error": format!("Target matched {count} places; include more surrounding lines or pass replace_all=true"),
+                    "matching_lines": matching_lines,
                 })
             } else {
+                let ranges = compute_updated_line_ranges(
+                    &existing,
+                    &[(target.to_string(), replacement.to_string())],
+                    replace_all,
+                );
                 let updated = if replace_all {
                     existing.replace(target, replacement)
                 } else {
                     existing.replacen(target, replacement, 1)
                 };
                 match fs::write(&p, &updated) {
-                    Ok(_) => json!({
-                        "ok": true,
-                        "replacements": if replace_all { count } else { 1 },
-                        "path": p.display().to_string()
-                    }),
+                    Ok(_) => {
+                        let mut resp = json!({
+                            "ok": true,
+                            "replacements": if replace_all { count } else { 1 },
+                            "path": p.display().to_string(),
+                            "total_lines": updated.lines().count(),
+                        });
+                        if ranges.len() == 1 {
+                            resp["updated_lines"] = json!(ranges[0]);
+                        } else if !ranges.is_empty() {
+                            resp["updated_ranges"] = json!(ranges);
+                        }
+                        resp
+                    }
                     Err(e) => json!({ "error": e.to_string() }),
                 }
             }
@@ -658,20 +718,39 @@ pub(in crate::agent) fn tool_batch_edit_project_file(default_proj: &Path, args: 
     match fs::read_to_string(&p) {
         Ok(existing) => match apply_batch_edits(&existing, &parsed_edits) {
             Ok(updated) => match fs::write(&p, &updated) {
-                Ok(_) => json!({
-                    "ok": true,
-                    "path": p.display().to_string(),
-                    "applied_count": parsed_edits.len(),
-                    "total_lines": updated.lines().count(),
-                }),
+                Ok(_) => {
+                    let updated_ranges =
+                        compute_updated_line_ranges(&existing, &parsed_edits, false);
+                    json!({
+                        "ok": true,
+                        "path": p.display().to_string(),
+                        "applied_count": parsed_edits.len(),
+                        "updated_ranges": updated_ranges,
+                        "total_lines": updated.lines().count(),
+                    })
+                }
                 Err(e) => json!({ "error": e.to_string() }),
             },
-            Err((failed_index, reason)) => json!({
-                "ok": false,
-                "failed_index": failed_index,
-                "reason": reason,
-                "error": format!("Batch edit aborted at index {failed_index}: {reason}")
-            }),
+            Err((failed_index, reason)) => {
+                let mut resp = json!({
+                    "ok": false,
+                    "failed_index": failed_index,
+                    "reason": reason,
+                    "error": format!("Batch edit aborted at index {failed_index}: {reason}")
+                });
+                if let Some((failed_target, _)) = parsed_edits.get(failed_index) {
+                    let preview: String = failed_target.chars().take(140).collect();
+                    resp["failed_target_preview"] = json!(preview);
+                    if reason.contains("not found") {
+                        resp["nearest_lines"] =
+                            json!(find_nearest_lines(&existing, failed_target, 5));
+                    } else if reason.contains("matched") && reason.contains("places") {
+                        resp["matching_lines"] =
+                            json!(find_matching_line_numbers(&existing, failed_target, 10));
+                    }
+                }
+                resp
+            }
         },
         Err(e) => json!({ "error": e.to_string() }),
     }

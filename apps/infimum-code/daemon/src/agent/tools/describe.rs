@@ -61,17 +61,27 @@ pub(in crate::agent) fn describe_tool_ru(name: &str, args: &Value) -> String {
         "cargo_check" => {
             let act = args.get("action").and_then(|v| v.as_str()).unwrap_or("check");
             let pkg = args.get("package").and_then(|v| v.as_str()).unwrap_or("");
-            if pkg.is_empty() {
-                format!("cargo {act}…")
-            } else {
+            let ws = args.get("workspace").and_then(|v| v.as_bool()).unwrap_or(false);
+            if !pkg.is_empty() {
                 format!("cargo {act} -p {pkg}…")
+            } else if ws {
+                format!("cargo {act} --workspace…")
+            } else {
+                format!("cargo {act}…")
             }
         }
         "git_tool" => {
             let sub = args.get("subcommand").and_then(|v| v.as_str()).unwrap_or("");
             format!("git {sub}…")
         }
-        "gh_cli" => "Выполняю GitHub CLI (gh)…".to_string(),
+        "gh_cli" => {
+            if args.get("wait_ci").and_then(|v| v.as_bool()).unwrap_or(false) {
+                let cwd = args.get("cwd").and_then(|v| v.as_str()).unwrap_or("");
+                format!("Ожидаю GitHub Actions CI ({})…", if cwd.is_empty() { "." } else { cwd })
+            } else {
+                "Выполняю GitHub CLI (gh)…".to_string()
+            }
+        }
         "wrangler_cli" => "Выполняю Cloudflare Wrangler…".to_string(),
         "web_fetch" => format!(
             "Загружаю URL {}…",
@@ -239,14 +249,25 @@ pub(in crate::agent) fn describe_tool_step(name: &str, args: &Value) -> (i64, St
         "cargo_check" => {
             let act = args.get("action").and_then(|v| v.as_str()).unwrap_or("check");
             let pkg = args.get("package").and_then(|v| v.as_str()).unwrap_or("");
+            let ws = args.get("workspace").and_then(|v| v.as_bool()).unwrap_or(false);
+            let all_t = args.get("all_targets").and_then(|v| v.as_bool()).unwrap_or(false);
+            let mut detail = if !pkg.is_empty() {
+                format!("-p {pkg}")
+            } else if ws {
+                "--workspace".to_string()
+            } else {
+                short_path_label(args.get("cwd").and_then(|v| v.as_str()).unwrap_or(""))
+            };
+            if all_t {
+                if !detail.is_empty() {
+                    detail.push(' ');
+                }
+                detail.push_str("--all-targets");
+            }
             (
                 STEP_KIND_CMD,
                 format!("cargo {act}"),
-                if pkg.is_empty() {
-                    short_path_label(args.get("cwd").and_then(|v| v.as_str()).unwrap_or(""))
-                } else {
-                    format!("-p {pkg}")
-                },
+                detail,
             )
         }
         "read_infimum_template" => {
@@ -294,7 +315,11 @@ pub(in crate::agent) fn describe_tool_step(name: &str, args: &Value) -> (i64, St
         }
         "gh_cli" => {
             let cwd = args.get("cwd").and_then(|v| v.as_str()).unwrap_or("");
-            (STEP_KIND_CMD, "GitHub CLI".to_string(), short_path_label(cwd))
+            if args.get("wait_ci").and_then(|v| v.as_bool()).unwrap_or(false) {
+                (STEP_KIND_CMD, "GitHub Actions CI".to_string(), short_path_label(cwd))
+            } else {
+                (STEP_KIND_CMD, "GitHub CLI".to_string(), short_path_label(cwd))
+            }
         }
         "wrangler_cli" => {
             let cwd = args.get("cwd").and_then(|v| v.as_str()).unwrap_or("");

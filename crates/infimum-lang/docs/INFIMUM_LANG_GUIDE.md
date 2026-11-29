@@ -47,7 +47,7 @@ This gives you all of the following immediately (or import individual modules `s
   - **`ui_fmt(x, y, "Turn {turn + 1} — score {Game.score} | Y: {pos_y:.1}", size, style, rgba, clip)`**
   - **`ui_fmt_width("Turn {turn + 1}", size, style)`** — exact pixel width of a formatted string.
   - **`ui_fmt_centered(cx, y, "Moves: {Game.move_count}", size, style, rgba, clip)`** — automatically centers a formatted string around `cx`.
-  *(All use exact TrueType metrics uploaded to words `256..1023`: ASCII + Russian Cyrillic + `₪`/`€`/`→`; `style`: `0`=Regular, `1`=Bold, `2`=Mono.)*
+  *(Backed by a 2048-slot dynamic Unicode LRU glyph atlas: 528 base slots with exact TrueType metrics in words `256..1023` + 1520 on-demand slots for **any Unicode script** — Hebrew, CJK, Arabic, Greek, symbols — rasterized via system fallback fonts on desktop and Canvas 2D in browser. `ui_text`, `std/text_edit.ifm`, and `std/markdown.ifm` automatically reorder inline Hebrew RTL runs visually inside LTR lines and store scratch data in a private auto-placed Z3-verified `layout StdTextScratch`. `style`: `0`=Regular, `1`=Bold, `2`=Mono.)*
 - **`std/audio.ifm`:** Zero-asset procedural sound effects (uses `-[Gpu]->`, already available in `step_ui`, no audio files needed!):
   - **Convenience helpers:** `sfx_clack()`, `sfx_hop()`, `sfx_click()`, `sfx_spawn()`, `sfx_clear()`, `sfx_error()`, `sfx_win()`.
   - **All 18 built-in SFX presets (`sfx_play(preset, pitch_pct, vol_pct)`, `pitch_pct` in `40..250`, `vol_pct` in `0..100`):**
@@ -59,7 +59,8 @@ This gives you all of the following immediately (or import individual modules `s
 - **`std/input.ifm`:** Real-time held-key bitmask (layout-independent physical keys — works even on Russian/Cyrillic keyboard layouts!), FPS mouse look, and canonical `enum KeySpecial`:
   - Held physical keys: `key_held(bit)`, `keys_held_mask()` with `KEY_W`, `KEY_A`, `KEY_S`, `KEY_D`, `KEY_UP/DOWN/LEFT/RIGHT`, `KEY_Q`, `KEY_E`, `KEY_SPACE`, `KEY_SHIFT`, `KEY_R`, `KEY_Z`, `KEY_Y`, `KEY_F`, `KEY_CTRL`, `KEY_ALT`, `KEY_1..KEY_9`.
   - 360° relative mouse look & pointer lock: `mouse_dx()`, `mouse_dy()`, `pointer_locked()`, `set_pointer_lock(bool)` (`Esc` always unlocks).
-  - Canonical `enum KeySpecial` (`None=0`, `Backspace=1`, `Enter=2`, `Escape=3`, `Tab=4`, `ArrowLeft=5..Delete=11`, `ShiftEnter=12`, `CtrlA=20..CtrlX=23`, `ShiftLeft=25..ShiftEnd=30`, `RightClick=31`, `CtrlHome=32..CtrlShiftEnd=35`) — see Section 3.
+  - **Event-driven UI timing:** `host_time_ms()` (monotonic host clock in ms, `SYS_TIME_MS_WORD = 196`), `ui_enable_event_driven()` (opt into 0% idle CPU sleep), and `ui_request_wakeup(delay_ms)` (`SYS_NEXT_WAKEUP_MS_WORD = 197`: `-1`=60 FPS game loop, `0`=sleep until input, `N>0`=wake in `N` ms).
+  - Canonical `enum KeySpecial` (`None=0`, `Backspace=1`, `Enter=2`, `Escape=3`, `Tab=4`, `ArrowLeft=5..Delete=11`, `ShiftEnter=12`, `CtrlA=20..CtrlX=23`, `ShiftLeft=25..ShiftEnd=30`, `RightClick=31`, `CtrlHome=32..CtrlShiftEnd=35`, `CtrlLeft=36..CtrlDelete=41`, `CtrlZ=42`, `CtrlY=43`) — see Section 3.
 - **`std/fmt.ifm`:** Exact-width formatters: `fmt_fixed_1(x, y, tenths, sz, st, col, clip)`, `fmt_fixed_1_width(...)`, `fmt_fixed_2(x, y, hundredths, ...)`, `fmt_mb(x, y, tenths_mb, sz, col_num, col_unit, clip)` (`"119.2 MB"`), `fmt_mb_width(...)`, `fmt_duration(x, y, tenths, sz, col_num, col_unit, clip)` (`"Mm Ss"` when `>= 60s`, else `"X.Xs"`), `fmt_duration_width(...)`, `fmt_text_ellipsis(x, y, max_w, s, sz, st, col, clip)`.
 - **`std/theme.ifm`:** `THEME_DARK` (`0`), `THEME_LIGHT` (`1`), `theme_scale(px, scale_pct)`, `theme_bg(th)`, `theme_side(th)`, `theme_surf(th)`, `theme_surf2(th)`, `theme_border(th)`, `theme_text(th)`, `theme_muted(th)`, `theme_heading(th)`, `theme_code_bg(th)`, `theme_code_pill(th)`, `theme_code_text(th)`, `theme_accent()`, `theme_accent_hover()`, `theme_success()`, `theme_warn()`, `theme_danger()`.
 - **`std/icons.ifm`:** Vector UI icons: `icon_chevron_down`, `icon_chevron_right`, `icon_plus`, `icon_close`, `icon_check`, `icon_folder`, `icon_copy`, `icon_send`, `icon_spinner(cx, cy, r, tick, col, clip)`.
@@ -125,15 +126,15 @@ Inside `forma Name(...) { ... }`, containers (`Box`, `Col`, `Row`, `Stack`, `Scr
    - **Canonical Segmented Memory Map (`std/sys_mem.ifm`, auto-sized Wasm 8 → 16 → 32 → 64 MiB):**
      | Word Range | Segment | Notes |
      |---|---|---|
-     | `0..63` | Core System Registers | `11`=`cursor_kind`, `12`=`prim_count`, `16`=`scratch_cursor`, `17`=`str_scratch`, `62`=`host_ret` |
+     | `0..63` | Core System Registers | `11`=`cursor_kind`, `12`=`prim_count`, `16`=`scratch_cursor`, `62`=`host_ret` |
      | `64..127` | Hardware Clip Rects | `16 × 4` words (`GPU_CLIPS_BYTE_OFFSET = 256`) |
-     | `128..191` | Forma Mailbox & Widget State | Pointer, focus, drag, caret, selection, scroll |
-     | `192..223` | Host Input Mailbox | `keys_held`, `mouse_dx`, `mouse_dy`, `pointer_lock` (`byte offset 768`) |
+     | `128..191` | Forma Mailbox & Widget State | Pointer, focus, drag, caret (`147`=`caret_reset_ms`), selection, scroll |
+     | `192..223` | Host Input Mailbox | `keys_held`, `mouse_dx`, `mouse_dy`, `pointer_lock`, `196`=`time_ms`, `197`=`next_wakeup_ms` (`byte offset 768`) |
      | `256..1023` | TrueType Font Metrics | `256`=flag, `257+`=advance table (`byte offset 1024`) |
      | `4096..65535` | `FrameScratch` Bump Arena | `~240 KiB` per-frame scratch, auto-reset in `gfx_begin_frame` |
      | `65536..705535` | Unified GPU Primitive Stream | `80,000 × 8` words (`2.5 MiB`, `GPU_CMD_BYTE_OFFSET = 262144`) |
      | `705536+` | Auto-Placed User & Module `layout`s | Packed sequentially without overlap (including `Mesh3dMem` if `std/mesh3d.ifm` is imported) |
-   - **Omit `at N` (`layout AppState { ... }`)** — the compiler automatically places all user and library layouts starting at `SYS_USER_LAYOUT_START_WORD (705536)` and auto-sizes Wasm linear memory. Manual `at 0` overlapping `11` or `12` is rejected (`E066_RESERVED_RUNTIME_ADDR`).
+   - **Omit `at N` (`layout AppState { ... }`)** — the compiler automatically places all user and library layouts starting at `SYS_USER_LAYOUT_START_WORD (705536)` and auto-sizes Wasm linear memory. Manual `at N` overlapping any reserved GPU/runtime segment (`11..12`, `64..127`, `128..223`, `256..1023`, `4096..705535`) is rejected at compile time (`E066_RESERVED_RUNTIME_ADDR`).
    - **Auto-generated `.ifw` exports:** when using `std/gfx.ifm` + `export fn step_ui(...)`, the compiler automatically generates all **7 standard `.ifw` runtime exports**: `ifw_unicode_atlas`, `get_cmd_byte_offset`, `get_clips_byte_offset`, `get_font_metrics_byte_offset`, `get_input_byte_offset`, `get_prim_count`, and `get_cursor_kind` — plus **`get_mesh3d_byte_offset`** (8th export) whenever `std/mesh3d.ifm` is imported!
    - Typed linear memory layout + **`struct` & indexed arrays** (compile-time proven non-overlapping, zero manual offset math):
      ```infimum
@@ -236,7 +237,7 @@ export fn step_ui(
 }
 ```
 
-### Optional Host Clipboard & Action Exports (for `TextInput` / Editors)
+### Optional Host Clipboard, Fast-Key & Action Exports (for `TextInput` / Editors)
 To enable native OS / browser clipboard (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, image paste) in your capsule, declare two UTF-32 mailbox arrays in your `layout` (e.g. `copy_mb: words[4100]`, `paste_mb: words[4100]`) and export:
 - `export fn ifw_get_copy_mailbox_word() -> i64 { AppState::copy_mb }` — word address where capsule writes copied UTF-32 text (`len` at `[0]`, chars at `[1..]`).
 - `export fn ifw_get_paste_mailbox_word() -> i64 { AppState::paste_mb }` — word address where host writes pasted UTF-32 text before calling `ifw_on_paste_text`.
@@ -244,6 +245,8 @@ To enable native OS / browser clipboard (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, image pas
 - `export fn ifw_get_copy_text() -[Mem]-> i64 { forma_copy_text(AppState::copy_mb, 4096) }` — called by host on `Ctrl+C` / `Ctrl+X`; returns copied char count.
 - `export fn ifw_on_paste_image(w: i64, h: i64) -[Mem]-> i64` *(optional)* — notified when host uploads a pasted image to GPU image slot.
 - `export fn ifw_pop_host_action() -[Mem]-> i64` *(optional)* — polled each frame for host-side commands (`1`=Copy, `2`=Paste, `3`=Cut, `4`=PickImage, `5`=ClearImage).
+- `export fn ifw_on_fast_key(key_char: i64, key_special: i64) -[Mem]-> i64` *(optional)* — pure-memory fast path for batch-draining queued typing/arrow/backspace keys in a single frame without intermediate UI redraws (`1` = consumed, `0` = fall back to `step_ui`).
+- **Event-driven UI apps:** call `ui_enable_event_driven()` in `step_ui` (and `ui_request_wakeup(ms)` whenever a caret blink, toast, spinner, or background poll needs a future tick). `infimum-web` sleeps at 0% CPU between events and wakes instantly on any keyboard/mouse/window event.
 
 ### `enum KeySpecial` (`std/input.ifm`, delivered via `step_ui(..., key_special)`)
 | Code | Variant | Code | Variant | Code | Variant |
@@ -256,13 +259,13 @@ To enable native OS / browser clipboard (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, image pas
 | `5` | `KeySpecial::ArrowLeft` | `21` | `KeySpecial::CtrlC` | `30` | `KeySpecial::ShiftEnd` |
 | `6` | `KeySpecial::ArrowRight` | `22` | `KeySpecial::CtrlV` | `31` | `KeySpecial::RightClick` |
 | `7` | `KeySpecial::ArrowUp` | `23` | `KeySpecial::CtrlX` | `32..35` | `CtrlHome`, `CtrlEnd`, `CtrlShiftHome`, `CtrlShiftEnd` |
-| `8` | `KeySpecial::ArrowDown` | | | | |
+| `8` | `KeySpecial::ArrowDown` | `42..43` | `CtrlZ`, `CtrlY` | `36..41` | `CtrlLeft`, `CtrlRight`, `CtrlShiftLeft`, `CtrlShiftRight`, `CtrlBackspace`, `CtrlDelete` |
 
 ---
 
 ## 4. CLI Toolchain, Compilation & Running Capsules
 
-The real Infimum compiler binary is **`infimum`** (NOT `infimumc`), and the runtime player is the native Rust + wgpu binary **`infimum-web`** (NOT TypeScript/npm).
+The real Infimum compiler binary is **`infimum`** (NOT `infimumc`), the native GUI/GPU player is **`infimum-web`** (Rust + wgpu + Wasmtime Cranelift JIT on desktop, WebGPU in browser), and the zero-GPU B2B headless runtime is **`infimum-rt`** (pure Rust + lightweight `wasmi`).
 
 ### Recommended Agent Tools (in Infimum Code)
 1. **Verify Z3 contracts & types:** `verify_infimum_file(path)` (`infimum verify <file.ifm>`)

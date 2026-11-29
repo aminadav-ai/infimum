@@ -1253,13 +1253,17 @@ pub(in crate::agent) fn tool_replace_symbol(default_proj: &Path, args: &Value) -
                     if src.ends_with('\n') {
                         updated.push('\n');
                     }
+                    let new_end = hit.start_line + new_cnt.saturating_sub(1);
+                    let total_lines = out_lines.len();
                     match fs::write(&p, &updated) {
                         Ok(_) => json!({
                             "ok": true,
                             "path": p.display().to_string(),
                             "name": hit.name,
                             "replaced_lines": [hit.start_line, hit.end_line],
+                            "updated_lines": format!("{}..{new_end}", hit.start_line),
                             "new_line_count": new_cnt,
+                            "total_lines": total_lines,
                         }),
                         Err(e) => json!({ "error": e.to_string() }),
                     }

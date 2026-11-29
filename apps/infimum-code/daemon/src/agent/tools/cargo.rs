@@ -295,6 +295,18 @@ pub(in crate::agent) fn tool_cargo_check(
         .get("release")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
+    let workspace = args
+        .get("workspace")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let all_targets = args
+        .get("all_targets")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let deny_warnings = args
+        .get("deny_warnings")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let max_diagnostics = args
         .get("max_diagnostics")
         .and_then(|v| v.as_u64())
@@ -304,7 +316,7 @@ pub(in crate::agent) fn tool_cargo_check(
         .get("timeout_secs")
         .and_then(|v| v.as_u64())
         .unwrap_or(180)
-        .clamp(10, 300);
+        .clamp(10, 420);
 
     let home = env::var("HOME").unwrap_or_default();
     let cargo_dir = PathBuf::from(&home).join(".cargo");
@@ -325,6 +337,11 @@ pub(in crate::agent) fn tool_cargo_check(
         .arg("--color=never");
     if let Some(pkg) = package {
         cmd.arg("-p").arg(pkg);
+    } else if workspace {
+        cmd.arg("--workspace");
+    }
+    if all_targets {
+        cmd.arg("--all-targets");
     }
     if release {
         cmd.arg("--release");
@@ -334,6 +351,9 @@ pub(in crate::agent) fn tool_cargo_check(
             cmd.arg(flt);
         }
     }
+    if action == "clippy" && deny_warnings {
+        cmd.arg("--").arg("-D").arg("warnings");
+    }
     cmd.env("PATH", build_clean_path());
     if cargo_dir.is_dir() {
         cmd.env("CARGO_HOME", &cargo_dir);
@@ -342,10 +362,18 @@ pub(in crate::agent) fn tool_cargo_check(
         cmd.env("RUSTUP_HOME", &rustup_dir);
     }
 
-    let label = match package {
-        Some(p) => format!("cargo {action} -p {p}"),
-        None => format!("cargo {action}"),
-    };
+    let mut label = format!("cargo {action}");
+    if let Some(p) = package {
+        label.push_str(&format!(" -p {p}"));
+    } else if workspace {
+        label.push_str(" --workspace");
+    }
+    if all_targets {
+        label.push_str(" --all-targets");
+    }
+    if action == "clippy" && deny_warnings {
+        label.push_str(" -- -D warnings");
+    }
     match run_subprocess_managed(cmd, timeout_secs, &label) {
         Ok((code, raw_output, timed_out)) => {
             let parsed = parse_cargo_json_output(&raw_output, max_diagnostics);

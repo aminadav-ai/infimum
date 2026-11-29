@@ -387,20 +387,267 @@ pub(super) fn tool_git(args: &Value, default_proj: &Path, policy: &CapabilityPol
 // 2. GitHub CLI (`gh_cli`) — Developer Mode
 // =============================================================================
 
+fn build_gh_command(gh_bin: &Path, workdir: &Path, gh_args: &[String]) -> Command {
+    let mut cmd = Command::new(gh_bin);
+    cmd.current_dir(workdir)
+        .env("PATH", build_clean_path())
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("NO_COLOR", "1")
+        .env("PAGER", "cat")
+        .args(gh_args);
+    cmd
+}
+
+fn read_git_head_sha(workdir: &Path) -> Option<String> {
+    let git_bin = find_executable(&["git"])?;
+    let out = Command::new(git_bin)
+        .current_dir(workdir)
+        .env("PATH", build_clean_path())
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let sha = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if sha.is_empty() { None } else { Some(sha) }
+}
+
+fn gh_wait_ci_impl(
+    gh_bin: &Path,
+    workdir: &Path,
+    explicit_run_id: Option<&str>,
+    timeout_secs: u64,
+) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    let head_sha = read_git_head_sha(workdir);
+
+    let mut run_id: Option<String> = explicit_run_id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let mut initial_status = String::new();
+
+    if run_id.is_none() {
+        let discover_deadline = Instant::now() + Duration::from_secs(24.min(timeout_secs));
+        let mut fallback_run: Option<(String, String)> = None;
+        loop {
+            if ASYNC_CANCELLED.load(Ordering::SeqCst) {
+                return json!({ "ok": false, "error": "Cancelled while waiting for GitHub Actions run" });
+            }
+            let list_args: Vec<String> = [
+                "run",
+                "list",
+                "--limit",
+                "5",
+                "--json",
+                "databaseId,status,conclusion,name,headSha,url",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+            let cmd = build_gh_command(gh_bin, workdir, &list_args);
+            match run_subprocess_managed(cmd, 20, "$ gh run list --limit 5") {
+                Ok((0, raw, false)) => {
+                    if let Ok(Value::Array(runs)) = serde_json::from_str::<Value>(&raw) {
+                        if let Some(first) = runs.first() {
+                            if let Some(id_num) = first.get("databaseId").and_then(|v| v.as_u64()) {
+                                let st = first
+                                    .get("status")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string();
+                                fallback_run = Some((id_num.to_string(), st));
+                            }
+                        }
+                        let matched = runs.iter().find(|r| match &head_sha {
+                            Some(sha) => r
+                                .get("headSha")
+                                .and_then(|v| v.as_str())
+                                .is_some_and(|s| s == sha),
+                            None => true,
+                        });
+                        if let Some(m) = matched {
+                            if let Some(id_num) = m.get("databaseId").and_then(|v| v.as_u64()) {
+                                run_id = Some(id_num.to_string());
+                                initial_status = m
+                                    .get("status")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string();
+                                break;
+                            }
+                        }
+                    }
+                }
+                Ok((_, raw, timed_out)) => {
+                    return json!({
+                        "ok": false,
+                        "timed_out": timed_out,
+                        "error": format!("Failed to list GitHub Actions runs: {}", raw.trim())
+                    });
+                }
+                Err(e) => return json!({ "ok": false, "error": e }),
+            }
+            if Instant::now() >= discover_deadline {
+                if let Some((fb_id, fb_status)) = fallback_run {
+                    run_id = Some(fb_id);
+                    initial_status = fb_status;
+                    break;
+                }
+                return json!({
+                    "ok": false,
+                    "error": "No GitHub Actions workflow run found for current repository"
+                });
+            }
+            timeline_update_last_step_tail("Waiting for GitHub Actions run to appear for HEAD…".to_string());
+            std::thread::sleep(Duration::from_secs(3));
+        }
+    }
+
+    let Some(run_id) = run_id else {
+        return json!({ "ok": false, "error": "Could not determine GitHub Actions run ID" });
+    };
+
+    let mut watch_timed_out = false;
+    if initial_status != "completed" {
+        let rem = deadline
+            .saturating_duration_since(Instant::now())
+            .as_secs()
+            .max(10);
+        let watch_args: Vec<String> = vec![
+            "run".into(),
+            "watch".into(),
+            run_id.clone(),
+            "--interval".into(),
+            "5".into(),
+            "--exit-status".into(),
+        ];
+        let cmd = build_gh_command(gh_bin, workdir, &watch_args);
+        let prefix = format!("$ gh run watch {run_id} --exit-status");
+        match run_subprocess_managed(cmd, rem, &prefix) {
+            Ok((_, _, timed_out)) => {
+                watch_timed_out = timed_out;
+            }
+            Err(e) => return json!({ "ok": false, "run_id": run_id, "error": e }),
+        }
+    }
+
+    // Fetch structured final run summary (and poll briefly if gh run watch exited early).
+    let view_args: Vec<String> = vec![
+        "run".into(),
+        "view".into(),
+        run_id.clone(),
+        "--json".into(),
+        "databaseId,status,conclusion,name,headSha,url,jobs".into(),
+    ];
+    let mut info = Value::Null;
+    loop {
+        if ASYNC_CANCELLED.load(Ordering::SeqCst) {
+            return json!({ "ok": false, "run_id": run_id, "error": "Cancelled" });
+        }
+        let cmd = build_gh_command(gh_bin, workdir, &view_args);
+        if let Ok((0, raw, false)) = run_subprocess_managed(cmd, 20, &format!("$ gh run view {run_id}")) {
+            if let Ok(parsed) = serde_json::from_str::<Value>(&raw) {
+                let is_completed = parsed
+                    .get("status")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|st| st == "completed");
+                info = parsed;
+                if is_completed || watch_timed_out || Instant::now() >= deadline {
+                    break;
+                }
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(6));
+    }
+
+    let status = info.get("status").and_then(|v| v.as_str()).unwrap_or("unknown");
+    let conclusion = info.get("conclusion").and_then(|v| v.as_str()).unwrap_or("");
+    let ok = !watch_timed_out && status == "completed" && conclusion == "success";
+
+    let jobs: Vec<Value> = info
+        .get("jobs")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .map(|j| {
+                    json!({
+                        "name": j.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+                        "status": j.get("status").and_then(|v| v.as_str()).unwrap_or(""),
+                        "conclusion": j.get("conclusion").and_then(|v| v.as_str()).unwrap_or(""),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut resp = json!({
+        "ok": ok,
+        "run_id": run_id,
+        "name": info.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+        "head_sha": info.get("headSha").and_then(|v| v.as_str()).unwrap_or(""),
+        "status": status,
+        "conclusion": conclusion,
+        "url": info.get("url").and_then(|v| v.as_str()).unwrap_or(""),
+        "timed_out": watch_timed_out,
+        "jobs": jobs,
+    });
+
+    if !ok && !watch_timed_out && status == "completed" {
+        let fail_args: Vec<String> = vec![
+            "run".into(),
+            "view".into(),
+            run_id.clone(),
+            "--log-failed".into(),
+        ];
+        let cmd = build_gh_command(gh_bin, workdir, &fail_args);
+        if let Ok((_, raw_failed, _)) = run_subprocess_managed(cmd, 30, &format!("$ gh run view {run_id} --log-failed")) {
+            let (failed_log, truncated) = truncate_head_tail(&raw_failed, 8000);
+            resp["failed_log"] = json!(failed_log);
+            resp["failed_log_truncated"] = json!(truncated);
+        }
+    }
+
+    resp
+}
+
 pub(super) fn tool_gh_cli(args: &Value, default_proj: &Path, policy: &CapabilityPolicy) -> Value {
     if !policy.is_dev_mode() {
         return json!({
             "error": "gh_cli requires Developer Mode (enable Developer Mode in Settings or launch with --dev-mode)"
         });
     }
-    let gh_args = parse_string_args(args);
-    if gh_args.is_empty() {
-        return json!({ "error": "Missing required 'args' array for gh_cli" });
-    }
     let workdir = match resolve_sandboxed_subdir(default_proj, args.get("cwd").and_then(|v| v.as_str())) {
         Ok(p) => p,
         Err(e) => return json!({ "error": e }),
     };
+    let Some(gh_bin) = find_executable(&["gh"]) else {
+        return json!({ "error": "gh CLI not found in PATH or ~/.local/bin" });
+    };
+
+    let wait_ci = args.get("wait_ci").and_then(|v| v.as_bool()).unwrap_or(false);
+    if wait_ci {
+        let explicit_run_id = args.get("run_id").and_then(|v| {
+            v.as_str()
+                .map(|s| s.to_string())
+                .or_else(|| v.as_u64().map(|n| n.to_string()))
+        });
+        let timeout_secs = args
+            .get("timeout_secs")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(480)
+            .clamp(30, 600);
+        return gh_wait_ci_impl(&gh_bin, &workdir, explicit_run_id.as_deref(), timeout_secs);
+    }
+
+    let gh_args = parse_string_args(args);
+    if gh_args.is_empty() {
+        return json!({ "error": "Missing 'args' array (or pass wait_ci=true) for gh_cli" });
+    }
     if let Some(mut_info) =
         approval::classify_external_mutation("gh_cli", "", &gh_args, &workdir.to_string_lossy())
     {
@@ -413,20 +660,20 @@ pub(super) fn tool_gh_cli(args: &Value, default_proj: &Path, policy: &Capability
         }
     }
 
-    let Some(gh_bin) = find_executable(&["gh"]) else {
-        return json!({ "error": "gh CLI not found in PATH or ~/.local/bin" });
+    let default_timeout = if gh_args.len() >= 2 && gh_args[0] == "run" && gh_args[1] == "watch" {
+        360
+    } else {
+        60
     };
+    let timeout_secs = args
+        .get("timeout_secs")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(default_timeout)
+        .clamp(10, 600);
 
-    let mut cmd = Command::new(gh_bin);
-    cmd.current_dir(&workdir)
-        .env("PATH", build_clean_path())
-        .env("GH_PROMPT_DISABLED", "1")
-        .env("NO_COLOR", "1")
-        .env("PAGER", "cat")
-        .args(&gh_args);
-
+    let cmd = build_gh_command(&gh_bin, &workdir, &gh_args);
     let prefix = format!("$ gh {}", gh_args.join(" "));
-    match run_subprocess_managed(cmd, 60, &prefix) {
+    match run_subprocess_managed(cmd, timeout_secs, &prefix) {
         Ok((code, raw, timed_out)) => {
             let (out, truncated) = truncate_head_tail(&raw, 8000);
             json!({

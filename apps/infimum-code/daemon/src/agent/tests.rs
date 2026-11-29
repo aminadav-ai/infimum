@@ -1999,3 +1999,126 @@ fn resolve_workspace_file_supports_suffix_basename_and_blocks_traversal() {
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn edit_batch_and_replace_symbol_return_line_ranges_and_diagnostics() {
+    let base = std::env::temp_dir().join(format!("ifm_edit_diag_{}", now_millis()));
+    fs::create_dir_all(&base).unwrap();
+    let sample = base.join("demo.rs");
+    fs::write(
+        &sample,
+        "fn alpha() -> i32 {\n    let x = 1;\n    x + 1\n}\n\nfn beta() -> i32 {\n    let x = 1;\n    x + 2\n}\n",
+    )
+    .unwrap();
+    let policy = test_policy_with_root(base.clone());
+
+    // 1) edit_project_file duplicate returns matching_lines
+    let dup = execute_native_tool(
+        &policy,
+        &base,
+        "edit_project_file",
+        &json!({
+            "path": "demo.rs",
+            "target": "let x = 1;",
+            "replacement": "let x = 2;"
+        }),
+        None,
+    );
+    assert_eq!(dup["ok"], json!(false));
+    assert_eq!(dup["matching_lines"], json!([2, 7]));
+
+    // 2) edit_project_file success returns updated_lines & total_lines
+    let ok_edit = execute_native_tool(
+        &policy,
+        &base,
+        "edit_project_file",
+        &json!({
+            "path": "demo.rs",
+            "target": "    x + 1",
+            "replacement": "    let y = x + 1;\n    y"
+        }),
+        None,
+    );
+    assert_eq!(ok_edit["ok"], json!(true));
+    assert_eq!(ok_edit["updated_lines"], json!("3..4"));
+    assert_eq!(ok_edit["total_lines"], json!(10));
+
+    // 3) batch_edit_project_file miss returns nearest_lines & failed_target_preview
+    let miss_batch = execute_native_tool(
+        &policy,
+        &base,
+        "batch_edit_project_file",
+        &json!({
+            "path": "demo.rs",
+            "edits": [
+                { "target": "fn alpha() -> i32 {", "replacement": "fn alpha() -> i64 {" },
+                { "target": "    let z = 999;", "replacement": "    let z = 1000;" }
+            ]
+        }),
+        None,
+    );
+    assert_eq!(miss_batch["ok"], json!(false));
+    assert_eq!(miss_batch["failed_index"], json!(1));
+    assert!(miss_batch["failed_target_preview"].as_str().unwrap().contains("999"));
+    assert!(miss_batch["nearest_lines"].is_array());
+
+    // 4) batch_edit_project_file success returns updated_ranges
+    let ok_batch = execute_native_tool(
+        &policy,
+        &base,
+        "batch_edit_project_file",
+        &json!({
+            "path": "demo.rs",
+            "edits": [
+                { "target": "fn alpha() -> i32 {", "replacement": "fn alpha() -> i64 {" },
+                { "target": "    x + 2", "replacement": "    x + 20" }
+            ]
+        }),
+        None,
+    );
+    assert_eq!(ok_batch["ok"], json!(true));
+    assert_eq!(ok_batch["applied_count"], json!(2));
+    assert_eq!(ok_batch["updated_ranges"], json!(["1..1", "9..9"]));
+
+    // 5) replace_symbol returns updated_lines & total_lines
+    let rep = execute_native_tool(
+        &policy,
+        &base,
+        "replace_symbol",
+        &json!({
+            "path": "demo.rs",
+            "name": "beta",
+            "new_source": "fn beta() -> i32 {\n    42\n}"
+        }),
+        None,
+    );
+    assert_eq!(rep["ok"], json!(true));
+    assert_eq!(rep["updated_lines"], json!("7..9"));
+    assert_eq!(rep["total_lines"], json!(9));
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn tool_specs_include_cargo_workspace_flags_and_gh_wait_ci() {
+    let opts = ToolSpecOptions {
+        dev_mode: true,
+        include_repo_snapshot: false,
+        include_pbr_tools: false,
+        include_cargo: true,
+    };
+    let decls = gemini_tool_declarations(opts)["functionDeclarations"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let cargo = decls.iter().find(|s| s["name"] == "cargo_check").expect("cargo_check");
+    assert!(cargo["parameters"]["properties"]["workspace"].is_object());
+    assert!(cargo["parameters"]["properties"]["all_targets"].is_object());
+    assert!(cargo["parameters"]["properties"]["deny_warnings"].is_object());
+
+    let gh = decls.iter().find(|s| s["name"] == "gh_cli").expect("gh_cli");
+    assert!(gh["parameters"]["properties"]["wait_ci"].is_object());
+    assert!(gh["parameters"]["properties"]["run_id"].is_object());
+    assert!(gh["parameters"]["properties"]["timeout_secs"].is_object());
+    assert!(gh["parameters"].get("required").is_none());
+}

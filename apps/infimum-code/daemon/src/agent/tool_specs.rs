@@ -155,7 +155,7 @@ fn build_tool_specs(opts: ToolSpecOptions) -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "edit_project_file",
-            description: "Surgically replace an exact target snippet in a file. Set replace_all=true to replace all occurrences. On mismatch, returns nearest similar lines.",
+            description: "Surgically replace an exact target snippet in a file. Set replace_all=true to replace all occurrences. Returns updated_lines on success, or nearest_lines / matching_lines on error.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -169,7 +169,7 @@ fn build_tool_specs(opts: ToolSpecOptions) -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "batch_edit_project_file",
-            description: "Atomically apply multiple independent exact target->replacement edits to one file in a single turn. Rolls back completely on any error.",
+            description: "Atomically apply multiple independent exact target->replacement edits to one file in a single turn. Rolls back completely on any error and returns nearest_lines / matching_lines for the failed edit.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -399,11 +399,14 @@ fn build_tool_specs(opts: ToolSpecOptions) -> Vec<ToolSpec> {
                 "properties": {
                     "action": { "type": "string", "description": "'check' (default), 'test', 'clippy', or 'build'" },
                     "package": { "type": "string", "description": "Optional crate/package name (-p <pkg>)" },
+                    "workspace": { "type": "boolean", "description": "Pass --workspace (ignored if package is set; default false)" },
+                    "all_targets": { "type": "boolean", "description": "Pass --all-targets (default false)" },
+                    "deny_warnings": { "type": "boolean", "description": "For action='clippy', pass '-- -D warnings' to fail on any warning (default false)" },
                     "cwd": { "type": "string", "description": "Optional relative directory containing Cargo.toml (auto-detected if omitted)" },
                     "filter": { "type": "string", "description": "Optional test name filter (for action='test')" },
                     "release": { "type": "boolean", "description": "Build/check with --release (default false)" },
                     "max_diagnostics": { "type": "integer", "description": "Max errors/warnings per category (default 30, max 100)" },
-                    "timeout_secs": { "type": "integer", "description": "Timeout in seconds (default 180, max 300)" }
+                    "timeout_secs": { "type": "integer", "description": "Timeout in seconds (default 180, max 420)" }
                 }
             }),
         });
@@ -412,18 +415,20 @@ fn build_tool_specs(opts: ToolSpecOptions) -> Vec<ToolSpec> {
     if opts.dev_mode {
         specs.push(ToolSpec {
             name: "gh_cli",
-            description: "Developer Mode: run GitHub CLI (`gh`) with args (e.g. ['pr', 'list'], ['run', 'view', '--log-failed'], ['issue', 'list'], ['release', 'list']).",
+            description: "Developer Mode: run GitHub CLI (`gh`) with args (e.g. ['pr', 'list'], ['run', 'list', '-L', '3']), OR pass wait_ci=true to wait for the latest HEAD GitHub Actions workflow run and auto-fetch --log-failed on failure.",
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "args": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "Arguments passed to `gh`"
+                        "description": "Arguments passed to `gh` (required unless wait_ci=true)"
                     },
-                    "cwd": { "type": "string", "description": "Optional relative subdirectory" }
-                },
-                "required": ["args"]
+                    "cwd": { "type": "string", "description": "Optional relative subdirectory" },
+                    "wait_ci": { "type": "boolean", "description": "Wait for the latest HEAD workflow run (or run_id) until completion and auto-fetch --log-failed on failure (default false)" },
+                    "run_id": { "type": "string", "description": "Optional workflow run ID when wait_ci=true (auto-detected for git HEAD if omitted)" },
+                    "timeout_secs": { "type": "integer", "description": "Timeout in seconds (default 60, or 360 for run watch, or 480 for wait_ci; max 600)" }
+                }
             }),
         });
         specs.push(ToolSpec {
