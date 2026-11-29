@@ -20,7 +20,7 @@ jobs:
           for attempt in 1 2 3 4; do
             if sudo apt-get update -o Acquire::Retries=5 -o Acquire::http::Timeout=30 \
               && sudo apt-get install -y --fix-missing -o Acquire::Retries=5 -o Acquire::http::Timeout=30 \
-                z3 libasound2-dev libwayland-dev libxkbcommon-dev; then
+                z3 bubblewrap libasound2-dev libwayland-dev libxkbcommon-dev; then
               break
             fi
             if [ "$attempt" -eq 4 ]; then
