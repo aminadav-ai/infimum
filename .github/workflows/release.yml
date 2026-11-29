@@ -287,9 +287,17 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
-      - name: Download all release artifacts
+      - name: Download CLI & Runtime artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: cli-*
+          path: release-files
+          merge-multiple: true
+
+      - name: Download Desktop IDE artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ide-*
           path: release-files
           merge-multiple: true
 
