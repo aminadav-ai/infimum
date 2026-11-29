@@ -49,6 +49,9 @@ check_ifm "examples/mem_regions_demo.ifm" "$REPO_ROOT/examples/mem_regions_demo.
 check_ifm "examples/b2b/fintech_pricing.ifm" "$REPO_ROOT/examples/b2b/fintech_pricing.ifm" 1 1
 check_ifm "examples/b2b/policy_validator.ifm" "$REPO_ROOT/examples/b2b/policy_validator.ifm" 1 1
 check_ifm "examples/b2b/secret_api_rule.ifm" "$REPO_ROOT/examples/b2b/secret_api_rule.ifm" 1 1
+check_ifm "showcase/fintech-invoice" "$REPO_ROOT/examples/showcase/fintech-invoice/src/main.ifm" 1 1
+check_ifm "showcase/agent-firewall" "$REPO_ROOT/examples/showcase/agent-firewall/src/main.ifm" 1 1
+check_ifm "showcase/escrow-split" "$REPO_ROOT/examples/showcase/escrow-split/src/main.ifm" 1 1
 check_ifm "showcase/ceres-drift" "$REPO_ROOT/examples/showcase/ceres-drift/main.ifm" 1 1
 check_ifm "showcase/color-lines" "$REPO_ROOT/examples/showcase/color-lines/src/main.ifm" 1 1
 check_ifm "showcase/gomoku" "$REPO_ROOT/examples/showcase/gomoku/src/main.ifm" 1 1

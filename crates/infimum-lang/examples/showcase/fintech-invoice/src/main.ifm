@@ -1,0 +1,436 @@
+// Copyright (c) 2026 Yehuda Aminadav
+// SPDX-License-Identifier: Apache-2.0
+//
+// Infimum B2B Showcase #1: FinTech Invoice & Tax Engine
+// - Exact decimal money arithmetic (`dec64`, 10^-4 scale, zero IEEE-754 drift)
+// - Z3-proven pricing, discount, and non-negativity contracts
+// - Event-driven Forma 2.1 native GPU UI (0% idle CPU)
+
+use "std/prelude.ifm";
+use "std/dec.ifm";
+
+enum Act {
+  None = 0,
+  PresetSaas = 1,
+  PresetEnt = 2,
+  PresetTrap = 3,
+  PresetEu = 4,
+  ToggleBankers = 5,
+  PriceMinus = 6,
+  PricePlus = 7,
+  Reset = 8,
+}
+
+layout App {
+  unit_cents: word inv 10..=5000000,
+  qty: word inv 1..=50,
+  discount_pct: word inv 0..=50,
+  tax_pct: word inv 0..=30,
+  bankers_round: word inv 0..=1,
+  preset_id: word inv 0..=3,
+  // Cached verified results (in exact cents)
+  sub_cents: word,
+  disc_cents: word,
+  net_cents: word,
+  tax_cents: word,
+  total_cents: word,
+}
+
+/// Formally verified exact dec64 financial primitives.
+pub fn calc_subtotal(unit_cents: i64, qty: i64) -> dec64
+  req unit_cents >= 1 && unit_cents <= 5000000
+  req qty >= 1 && qty <= 50
+  ens result >= 0.0d && result <= 250000000.0d
+{
+  let unit_price = dec64_from_cents(unit_cents);
+  dec64_clamp(unit_price * dec64(qty), 0.0d, 250000000.0d)
+}
+
+pub fn calc_discount(subtotal: dec64, discount_pct: i64, bankers: i64) -> dec64
+  req subtotal >= 0.0d && subtotal <= 250000000.0d
+  req discount_pct >= 0 && discount_pct <= 50
+  req bankers >= 0 && bankers <= 1
+  ens result >= 0.0d && result <= subtotal
+{
+  let raw_disc = subtotal * (dec64(discount_pct) / 100.0d);
+  let r = if bankers == 1 {
+    dec64_round_half_even_cents(raw_disc)
+  } else {
+    dec64_round_cents(raw_disc)
+  };
+  dec64_clamp(r, 0.0d, subtotal)
+}
+
+pub fn calc_tax(net: dec64, tax_pct: i64, bankers: i64) -> dec64
+  req net >= 0.0d && net <= 250000000.0d
+  req tax_pct >= 0 && tax_pct <= 30
+  req bankers >= 0 && bankers <= 1
+  ens result >= 0.0d && result <= net
+{
+  let raw_tax = net * (dec64(tax_pct) / 100.0d);
+  let r = if bankers == 1 {
+    dec64_round_half_even_cents(raw_tax)
+  } else {
+    dec64_round_cents(raw_tax)
+  };
+  dec64_clamp(r, 0.0d, net)
+}
+
+pub fn calc_total(net: dec64, tax: dec64) -> dec64
+  req net >= 0.0d && net <= 250000000.0d
+  req tax >= 0.0d && tax <= net
+  ens result == net + tax && result >= net
+{
+  net + tax
+}
+
+fn recompute() -[Mem]-> unit {
+  let sub = calc_subtotal(App.unit_cents, App.qty);
+  let sub_c = dec64_clamp(sub, 0.0d, 250000000.0d);
+  let disc = calc_discount(sub_c, App.discount_pct, App.bankers_round);
+  let net = dec64_clamp(sub_c - disc, 0.0d, 250000000.0d);
+  let tax = calc_tax(net, App.tax_pct, App.bankers_round);
+  let tot = calc_total(net, tax);
+  App.sub_cents = dec64_to_cents(sub_c);
+  App.disc_cents = dec64_to_cents(disc);
+  App.net_cents = dec64_to_cents(net);
+  App.tax_cents = dec64_to_cents(tax);
+  App.total_cents = dec64_to_cents(tot);
+}
+
+fn draw_money_cents(x: i64, y: i64, cents: i64, sz: i64, st: i64, col: i64, clip: i64) -[Mem]-> i64 {
+  let abs_c = abs_i64(cents);
+  let dollars = abs_c / 100;
+  let rem = abs_c % 100;
+  let mut cx = x;
+  if cents < 0 {
+    cx += ui_text(cx, y, "-$", sz, st, col, clip);
+  } else {
+    cx += ui_text(cx, y, "$", sz, st, col, clip);
+  }
+  cx += ui_int(cx, y, dollars, sz, st, col, clip);
+  cx += ui_text(cx, y, ".", sz, st, col, clip);
+  if rem < 10 {
+    cx += ui_text(cx, y, "0", sz, st, col, clip);
+  }
+  cx += ui_int(cx, y, rem, sz, st, col, clip);
+  cx - x
+}
+
+fn draw_money_right(rx_end: i64, y: i64, cents: i64, sz: i64, st: i64, col: i64, clip: i64) -[Mem]-> unit {
+  let abs_c = abs_i64(cents);
+  let dollars = abs_c / 100;
+  let rem = abs_c % 100;
+  let mut w = ui_text_width(if cents < 0 { "-$" } else { "$" }, sz, st);
+  w += ui_int_width(dollars, sz, st);
+  w += ui_text_width(".", sz, st);
+  if rem < 10 {
+    w += ui_text_width("0", sz, st);
+  }
+  w += ui_int_width(rem, sz, st);
+  let _ = draw_money_cents(rx_end - w, y, cents, sz, st, col, clip);
+}
+
+fn draw_invoice_panel(rx: i64, ry: i64, rw: i64, rh: i64, clip: i64) -[Mem]-> unit {
+  let card_bg = pack_rgba(20, 24, 34, 255);
+  let inner_bg = pack_rgba(14, 17, 25, 255);
+  let brd = pack_rgba(44, 54, 76, 255);
+  let txt = pack_rgba(241, 245, 255, 255);
+  let mut_c = pack_rgba(148, 163, 184, 255);
+  let green = pack_rgba(52, 211, 153, 255);
+  let blue = pack_rgba(96, 165, 250, 255);
+  let amber = pack_rgba(251, 191, 36, 255);
+  let red = pack_rgba(248, 113, 113, 255);
+
+  // Main invoice card
+  let inv_h = min_i64(258, rh - 180);
+  ui_rect(rx, ry, rw, inv_h, 12, 1, 0, card_bg, brd, clip);
+  ui_text(rx + 18, ry + 14, "VERIFIED INVOICE LEDGER (dec64, 10^-4)", 13, 1, blue, clip);
+  let badge_lbl = if App.bankers_round == 1 { "Round: Half-Even" } else { "Round: Half-Up" };
+  let bw = ui_text_width(badge_lbl, 11, 1) + 16;
+  ui_rect(rx + rw - bw - 16, ry + 11, bw, 22, 6, 1, 0, pack_rgba(30, 41, 59, 255), brd, clip);
+  ui_text(rx + rw - bw - 8, ry + 16, badge_lbl, 11, 1, mut_c, clip);
+
+  ui_rect(rx + 16, ry + 42, rw - 32, 1, 0, 0, 0, brd, 0, clip);
+
+  let right_x = rx + rw - 18;
+  let mut y = ry + 54;
+
+  // Row 1: Unit x Qty = Subtotal
+  let mut lx = rx + 18;
+  lx += ui_text(lx, y, "Line Item (", 14, 0, mut_c, clip);
+  lx += draw_money_cents(lx, y, App.unit_cents, 14, 2, txt, clip);
+  let _ = ui_fmt(lx, y, " x {App.qty})", 14, 0, mut_c, clip);
+  draw_money_right(right_x, y, App.sub_cents, 15, 2, txt, clip);
+  y += 30;
+
+  // Row 2: Discount
+  ui_fmt(rx + 18, y, "Volume Discount ({App.discount_pct}%)", 14, 0, mut_c, clip);
+  draw_money_right(right_x, y, -App.disc_cents, 15, 2, amber, clip);
+  y += 30;
+
+  // Row 3: Net Taxable
+  ui_text(rx + 18, y, "Net Taxable Amount", 14, 0, mut_c, clip);
+  draw_money_right(right_x, y, App.net_cents, 15, 2, txt, clip);
+  y += 30;
+
+  // Row 4: Tax / VAT
+  ui_fmt(rx + 18, y, "Sales Tax / VAT ({App.tax_pct}%)", 14, 0, mut_c, clip);
+  draw_money_right(right_x, y, App.tax_cents, 15, 2, blue, clip);
+  y += 32;
+
+  ui_rect(rx + 16, y, rw - 32, 1, 0, 0, 0, brd, 0, clip);
+  y += 14;
+
+  // Total row
+  ui_text(rx + 18, y + 3, "EXACT TOTAL DUE", 16, 1, txt, clip);
+  draw_money_right(right_x, y, App.total_cents, 22, 1, green, clip);
+  y += 34;
+  ui_fmt(rx + 18, y, "Exact integer cents: {App.total_cents}  |  Invariant net + tax == total: PROVEN", 12, 2, green, clip);
+
+  // Card 2: IEEE-754 Float Drift vs Infimum dec64
+  let c2_y = ry + inv_h + 14;
+  let c2_h = rh - inv_h - 14;
+  if c2_h > 90 {
+    ui_rect(rx, c2_y, rw, c2_h, 12, 1, 0, card_bg, brd, clip);
+    ui_text(rx + 18, c2_y + 14, "IEEE-754 FLOAT DRIFT vs. INFIMUM dec64", 13, 1, amber, clip);
+
+    let box_w = (rw - 48) / 2;
+    let box_y = c2_y + 42;
+    let box_h = min_i64(82, c2_h - 56);
+    if box_w > 120 && box_h > 48 {
+      // Left: JS / Python f64 pitfall
+      ui_rect(rx + 16, box_y, box_w, box_h, 8, 1, 0, inner_bg, pack_rgba(127, 29, 29, 255), clip);
+      ui_text(rx + 26, box_y + 10, "JS / Python float64 (Binary)", 12, 1, red, clip);
+      if App.preset_id == 2 {
+        ui_text(rx + 26, box_y + 32, "0.10 + 0.20 = 0.30000000000000004", 12, 2, red, clip);
+        ui_text(rx + 26, box_y + 52, "Breaks === 0.30 ledger checks!", 11, 0, mut_c, clip);
+      } else {
+        ui_text(rx + 26, box_y + 32, "19.99 * 3 = 59.970000000000006", 12, 2, red, clip);
+        ui_text(rx + 26, box_y + 52, "Silent rounding drift in billing", 11, 0, mut_c, clip);
+      }
+
+      // Right: Infimum dec64 proof
+      let bx2 = rx + 32 + box_w;
+      ui_rect(bx2, box_y, box_w, box_h, 8, 1, 0, inner_bg, pack_rgba(6, 95, 70, 255), clip);
+      ui_text(bx2 + 10, box_y + 10, "Infimum dec64 + Z3 Proof", 12, 1, green, clip);
+      if App.preset_id == 2 {
+        ui_text(bx2 + 10, box_y + 32, "0.10d + 0.20d == 0.30d (EXACT)", 12, 2, green, clip);
+      } else {
+        ui_text(bx2 + 10, box_y + 32, "19.99d * 3 == 59.97d (EXACT)", 12, 2, green, clip);
+      }
+      ui_text(bx2 + 10, box_y + 52, "128-bit Wasm scaling, zero drift", 11, 0, mut_c, clip);
+    }
+
+    // Z3 Formal Proof badges strip
+    let py = box_y + box_h + 12;
+    if py + 24 < c2_y + c2_h {
+      let mut px = rx + 16;
+      px += ui_badge(px, py, "Z3: total >= 0.00d", 11, pack_rgba(6, 78, 59, 255), green, clip) + 8;
+      px += ui_badge(px, py, "Z3: discount <= 50%", 11, pack_rgba(6, 78, 59, 255), green, clip) + 8;
+      let _ = ui_badge(px, py, "Z3: 0 Overflow", 11, pack_rgba(30, 58, 138, 255), blue, clip);
+    }
+  }
+}
+
+fn draw_price_readout(rx: i64, ry: i64, rw: i64, rh: i64, clip: i64) -[Mem]-> unit {
+  let _ = rw;
+  let _ = rh;
+  let txt = pack_rgba(241, 245, 255, 255);
+  let mut_c = pack_rgba(148, 163, 184, 255);
+  let lx = rx + ui_text(rx, ry + 4, "Unit Price: ", 13, 1, mut_c, clip);
+  let _ = draw_money_cents(lx, ry + 4, App.unit_cents, 14, 2, txt, clip);
+}
+
+fn draw_qty_readout(rx: i64, ry: i64, rw: i64, rh: i64, clip: i64) -[Mem]-> unit {
+  let _ = rw;
+  let _ = rh;
+  ui_fmt(rx, ry + 2, "Quantity: {App.qty} units", 13, 1, pack_rgba(203, 213, 225, 255), clip);
+}
+
+fn draw_disc_readout(rx: i64, ry: i64, rw: i64, rh: i64, clip: i64) -[Mem]-> unit {
+  let _ = rw;
+  let _ = rh;
+  ui_fmt(rx, ry + 2, "Discount: {App.discount_pct}%  (Z3 cap: 0..50%)", 13, 1, pack_rgba(251, 191, 36, 255), clip);
+}
+
+fn draw_tax_readout(rx: i64, ry: i64, rw: i64, rh: i64, clip: i64) -[Mem]-> unit {
+  let _ = rw;
+  let _ = rh;
+  ui_fmt(rx, ry + 2, "VAT / Sales Tax: {App.tax_pct}%  (Z3 cap: 0..30%)", 13, 1, pack_rgba(96, 165, 250, 255), clip);
+}
+
+forma PresetBtn(label: str, act: i64, active: bool) -[Mem]-> i64 {
+  Button(
+    w: 140, h: 28, pad_x: 6, radius: 7,
+    bg: if active { pack_rgba(37, 99, 235, 255) } else { pack_rgba(28, 35, 50, 255) },
+    hover_bg: pack_rgba(59, 130, 246, 255),
+    border: 1,
+    border_col: if active { pack_rgba(96, 165, 250, 255) } else { pack_rgba(51, 65, 85, 255) },
+    align: center, on_click: act
+  ) {
+    Text(label, w: 124, h: 16, size: 12, style: 1, color: pack_rgba(248, 250, 255, 255), align: center)
+  }
+}
+
+forma InvoiceScreen(vw: i64, vh: i64, preset: i64, bankers: i64)
+  req vw >= 640 && vw <= 4096 && vh >= 480 && vh <= 2160
+  req preset >= 0 && preset <= 3 && bankers >= 0 && bankers <= 1
+  -[Mem]-> i64
+{
+  Col(x: 0, y: 0, w: vw, h: vh, bg: pack_rgba(11, 14, 21, 255)) {
+    // Top Header Bar
+    Row(h: 52, pad_x: 18, gap: 12, bg: pack_rgba(16, 20, 30, 255), border: 1, border_col: pack_rgba(44, 54, 76, 255), align: center) {
+      Text("FinTech Invoice & Tax Engine", w: 280, h: 26, size: 18, style: 1, color: pack_rgba(248, 250, 255, 255))
+      Box(w: 150, h: 24, radius: 6, bg: pack_rgba(6, 78, 59, 255), align: center) {
+        Text("Z3 PROVEN dec64", w: 136, h: 16, size: 11, style: 1, color: pack_rgba(110, 231, 183, 255), align: center)
+      }
+      Spacer()
+      Button(w: 84, h: 30, radius: 7, bg: pack_rgba(30, 41, 59, 255), hover_bg: pack_rgba(51, 65, 85, 255), border: 1, border_col: pack_rgba(44, 54, 76, 255), align: center, on_click: Act::Reset) {
+        Text("Reset", w: 60, h: 18, size: 12, style: 1, color: pack_rgba(248, 250, 255, 255), align: center)
+      }
+    }
+    // Main 2-column Body
+    Row(grow: 1, pad: 14, gap: 14) {
+      // Left Controls Column (fits cleanly even at 480px viewport height)
+      Col(w: 316, pad: 12, gap: 6, radius: 12, bg: pack_rgba(20, 24, 34, 255), border: 1, border_col: pack_rgba(44, 54, 76, 255)) {
+        Text("SCENARIO PRESETS", w: 280, h: 16, size: 11, style: 1, color: pack_rgba(148, 163, 184, 255))
+        Row(h: 28, gap: 8) {
+          PresetBtn("SaaS $19.99", Act::PresetSaas, preset == 0)
+          PresetBtn("Enterprise", Act::PresetEnt, preset == 1)
+        }
+        Row(h: 28, gap: 8) {
+          PresetBtn("0.1+0.2 Trap", Act::PresetTrap, preset == 2)
+          PresetBtn("EU VAT 20%", Act::PresetEu, preset == 3)
+        }
+        Divider(color: pack_rgba(44, 54, 76, 255))
+        Box(h: 18) {
+          Slot(render: draw_price_readout)
+        }
+        Row(h: 28, gap: 6, align: center) {
+          Button(w: 52, h: 26, radius: 6, bg: pack_rgba(30, 41, 59, 255), hover_bg: pack_rgba(59, 130, 246, 255), border: 1, border_col: pack_rgba(44, 54, 76, 255), align: center, on_click: Act::PriceMinus) {
+            Text("-$10", w: 42, h: 16, size: 11, style: 1, color: pack_rgba(248, 250, 255, 255), align: center)
+          }
+          Slider(id: 10, grow: 1, h: 22, bind: App::unit_cents, min: 10, max: 500000, step: 100, bg: pack_rgba(14, 17, 25, 255), border_col: pack_rgba(44, 54, 76, 255), accent: pack_rgba(59, 130, 246, 255))
+          Button(w: 52, h: 26, radius: 6, bg: pack_rgba(30, 41, 59, 255), hover_bg: pack_rgba(59, 130, 246, 255), border: 1, border_col: pack_rgba(44, 54, 76, 255), align: center, on_click: Act::PricePlus) {
+            Text("+$10", w: 42, h: 16, size: 11, style: 1, color: pack_rgba(248, 250, 255, 255), align: center)
+          }
+        }
+        Box(h: 18) {
+          Slot(render: draw_qty_readout)
+        }
+        Slider(id: 11, h: 22, bind: App::qty, min: 1, max: 50, step: 1, bg: pack_rgba(14, 17, 25, 255), border_col: pack_rgba(44, 54, 76, 255), accent: pack_rgba(59, 130, 246, 255))
+        Box(h: 18) {
+          Slot(render: draw_disc_readout)
+        }
+        Slider(id: 12, h: 22, bind: App::discount_pct, min: 0, max: 50, step: 1, bg: pack_rgba(14, 17, 25, 255), border_col: pack_rgba(44, 54, 76, 255), accent: pack_rgba(245, 158, 11, 255))
+        Box(h: 18) {
+          Slot(render: draw_tax_readout)
+        }
+        Slider(id: 13, h: 22, bind: App::tax_pct, min: 0, max: 30, step: 1, bg: pack_rgba(14, 17, 25, 255), border_col: pack_rgba(44, 54, 76, 255), accent: pack_rgba(59, 130, 246, 255))
+        Divider(color: pack_rgba(44, 54, 76, 255))
+        Row(h: 26, gap: 8, align: center) {
+          Text("Banker's Rounding:", w: 200, h: 18, size: 12, style: 1, color: pack_rgba(248, 250, 255, 255))
+          Spacer()
+          Toggle(id: 14, w: 46, h: 22, checked: bankers == 1, on_change: Act::ToggleBankers, bg: pack_rgba(14, 17, 25, 255), border_col: pack_rgba(44, 54, 76, 255), accent: pack_rgba(16, 185, 129, 255))
+        }
+      }
+      // Right Ledger & Drift Visualization
+      Box(grow: 1) {
+        Slot(render: draw_invoice_panel)
+      }
+    }
+  }
+}
+
+export fn init_app() -[Mem]-> i64 {
+  App.unit_cents = 1999;
+  App.qty = 3;
+  App.discount_pct = 10;
+  App.tax_pct = 17;
+  App.bankers_round = 1;
+  App.preset_id = 0;
+  recompute();
+  1
+}
+
+export fn step_ui(
+  vw: i64, vh: i64, mx: i64, my: i64,
+  m_down: i64, m_clicked: i64, wheel_dy: i64,
+  key_char: i64, key_special: i64
+) -[Mem, Gpu]-> i64 {
+  let w = clamp_i64(vw, 640, 4096);
+  let h = clamp_i64(vh, 480, 2160);
+  ui_enable_event_driven();
+  recompute();
+
+  forma_begin_frame(w, h, mx, my, m_clicked, wheel_dy);
+  forma_set_input(m_down, key_char, key_special, host_time_ms());
+  let act = InvoiceScreen(w, h, App.preset_id, App.bankers_round);
+  if act == Act::PresetSaas {
+    App.unit_cents = 1999;
+    App.qty = 3;
+    App.discount_pct = 10;
+    App.tax_pct = 17;
+    App.preset_id = 0;
+    sfx_click();
+  } else if act == Act::PresetEnt {
+    App.unit_cents = 124500;
+    App.qty = 10;
+    App.discount_pct = 15;
+    App.tax_pct = 8;
+    App.preset_id = 1;
+    sfx_click();
+  } else if act == Act::PresetTrap {
+    App.unit_cents = 10;
+    App.qty = 3;
+    App.discount_pct = 0;
+    App.tax_pct = 0;
+    App.preset_id = 2;
+    sfx_click();
+  } else if act == Act::PresetEu {
+    App.unit_cents = 49995;
+    App.qty = 5;
+    App.discount_pct = 12;
+    App.tax_pct = 20;
+    App.preset_id = 3;
+    sfx_click();
+  } else if act == Act::ToggleBankers {
+    App.bankers_round = 1 - App.bankers_round;
+    sfx_click();
+  } else if act == Act::PriceMinus {
+    App.unit_cents = clamp_i64(App.unit_cents - 1000, 10, 5000000);
+    sfx_click();
+  } else if act == Act::PricePlus {
+    App.unit_cents = clamp_i64(App.unit_cents + 1000, 10, 5000000);
+    sfx_click();
+  } else if act == Act::Reset {
+    let _ = init_app();
+    sfx_clack();
+  }
+  recompute();
+  gfx_set_cursor(forma_cursor());
+  gfx_end_frame()
+}
+
+test "fintech_invoice exact dec64 zero float drift" {
+  let sub = calc_subtotal(1999, 3);
+  assert(sub == 59.97d);
+  assert(dec64_to_cents(sub) == 5997);
+
+  let s2 = calc_subtotal(10, 3);
+  assert(s2 == 0.30d);
+}
+
+test "fintech_invoice discount and tax rounding invariant" {
+  let sub = calc_subtotal(10000, 1);
+  let disc = calc_discount(sub, 10, 1);
+  let net = sub - disc;
+  let tax = calc_tax(net, 20, 1);
+  let total = calc_total(net, tax);
+  assert(sub == 100.00d);
+  assert(disc == 10.00d);
+  assert(net == 90.00d);
+  assert(tax == 18.00d);
+  assert(total == 108.00d);
+}

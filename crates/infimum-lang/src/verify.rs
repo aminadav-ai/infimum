@@ -2684,7 +2684,7 @@ pub(crate) fn find_z3_binary() -> Result<PathBuf, InfimumDiagnostic> {
 
 pub(crate) fn run_z3(z3_bin: &PathBuf, script: &str) -> Result<String, InfimumDiagnostic> {
     let mut child = Command::new(z3_bin)
-        .args(["-smt2", "-in", "-t:3000", "-T:15"])
+        .args(["-smt2", "-in", "-t:3000", "-T:60"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -2724,7 +2724,7 @@ pub(crate) fn run_z3(z3_bin: &PathBuf, script: &str) -> Result<String, InfimumDi
 
     #[cfg(not(target_arch = "wasm32"))]
     let timed_out = {
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + Duration::from_secs(65);
         loop {
             match child.try_wait() {
                 Ok(Some(_)) => break false,

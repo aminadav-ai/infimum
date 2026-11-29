@@ -1,0 +1,433 @@
+// Copyright (c) 2026 Yehuda Aminadav
+// SPDX-License-Identifier: Apache-2.0
+//
+// Infimum B2B Showcase #3: Escrow & Multi-Party Split-Payment Verifier
+// - Z3 mathematically proves conservation of money down to the exact cent:
+//   seller + platform + partner + tax == gross (0 cents lost, 0 cents created)
+// - Visual stacked payout bar + naive float-split error comparison
+// - Event-driven Forma 2.1 native GPU UI
+
+use "std/prelude.ifm";
+use "std/dec.ifm";
+
+enum Act {
+  None = 0,
+  PresetOdd = 1,
+  PresetSaas = 2,
+  PresetEscrow = 3,
+  PresetPrime = 4,
+  CentMinus = 5,
+  CentPlus = 6,
+  ToggleDust = 7,
+  Reset = 8,
+}
+
+layout App {
+  gross_cents: word inv 100..=10000000,
+  platform_pct: word inv 0..=25,
+  partner_pct: word inv 0..=30,
+  tax_pct: word inv 0..=30,
+  dust_to_platform: word inv 0..=1,
+  preset_id: word inv 0..=3,
+
+  // Exact verified split outputs (in integer cents)
+  seller_cents: word,
+  platform_cents: word,
+  partner_cents: word,
+  tax_cents: word,
+  remainder_cents: word,
+}
+
+/// Exact integer-cent share computation bounded safely by gross_cents.
+pub fn calc_share_cents(gross_cents: i64, pct: i64) -> i64
+  req gross_cents >= 100 && gross_cents <= 10000000
+  req pct >= 0 && pct <= 30
+  ens result >= 0 && result <= gross_cents
+{
+  let share = (gross_cents * pct) / 100;
+  clamp_i64(share, 0, gross_cents)
+}
+
+/// Formally verified conservation law:
+/// Given gross >= 100 cents and three non-negative shares whose sum <= gross,
+/// the seller receives the exact residual so that:
+///   seller + platform + partner + tax == gross  (ZERO CENTS LOST, Z3 PROVEN!)
+pub fn calc_residual_cents(gross_cents: i64, platform_c: i64, partner_c: i64, tax_c: i64) -> i64
+  req gross_cents >= 100 && gross_cents <= 10000000
+  req platform_c >= 0 && partner_c >= 0 && tax_c >= 0
+  req platform_c + partner_c + tax_c <= gross_cents
+  ens result >= 0
+  ens result + platform_c + partner_c + tax_c == gross_cents
+{
+  gross_cents - platform_c - partner_c - tax_c
+}
+
+/// Conservation check lemma proved by Z3 for arbitrary valid splits.
+pub fn verify_conservation(gross: i64, seller: i64, platform: i64, partner: i64, tax: i64) -> i64
+  req gross >= 0 && seller >= 0 && platform >= 0 && partner >= 0 && tax >= 0
+  req seller + platform + partner + tax == gross
+  ens result == 0
+{
+  gross - (seller + platform + partner + tax)
+}
+
+fn recompute() -[Mem]-> unit {
+  let g = App.gross_cents;
+  let pf_pct = App.platform_pct;
+  let pt_pct = App.partner_pct;
+  let tx_pct = App.tax_pct;
+  let dust_mode = App.dust_to_platform;
+
+  let base_platform = calc_share_cents(g, pf_pct);
+  let base_partner = calc_share_cents(g, pt_pct);
+  let base_tax = calc_share_cents(g, tx_pct);
+
+  // Measure fractional rounding dust (lost cents under naive floor/float truncation)
+  let seller_pct = clamp_i64(100 - pf_pct - pt_pct - tx_pct, 0, 100);
+  let naive_seller = (g * seller_pct) / 100;
+  let naive_sum = naive_seller + base_platform + base_partner + base_tax;
+  let dust = clamp_i64(g - naive_sum, 0, 10);
+
+  let platform_c = if dust_mode == 1 {
+    clamp_i64(base_platform + dust, 0, g)
+  } else {
+    base_platform
+  };
+  let partner_c = clamp_i64(base_partner, 0, max_i64(0, g - platform_c));
+  let tax_c = clamp_i64(base_tax, 0, max_i64(0, g - platform_c - partner_c));
+  let seller_c = calc_residual_cents(g, platform_c, partner_c, tax_c);
+
+  // Exercise Z3-verified conservation check
+  let _ = verify_conservation(g, seller_c, platform_c, partner_c, tax_c);
+
+  App.seller_cents = seller_c;
+  App.platform_cents = platform_c;
+  App.partner_cents = partner_c;
+  App.tax_cents = tax_c;
+  App.remainder_cents = dust;
+}
+
+fn draw_money_cents(x: i64, y: i64, cents: i64, sz: i64, st: i64, col: i64, clip: i64) -[Mem]-> i64 {
+  let abs_c = abs_i64(cents);
+  let dollars = abs_c / 100;
+  let rem = abs_c % 100;
+  let mut cx = x;
+  cx += ui_text(cx, y, "$", sz, st, col, clip);
+  cx += ui_int(cx, y, dollars, sz, st, col, clip);
+  cx += ui_text(cx, y, ".", sz, st, col, clip);
+  if rem < 10 {
+    cx += ui_text(cx, y, "0", sz, st, col, clip);
+  }
+  cx += ui_int(cx, y, rem, sz, st, col, clip);
+  cx - x
+}
+
+fn draw_gross_label(rx: i64, ry: i64, rw: i64, rh: i64, clip: i64) -[Mem]-> unit {
+  let _ = rw;
+  let _ = rh;
+  let lx = rx + ui_text(rx, ry + 2, "Gross Escrow: ", 12, 1, pack_rgba(148, 163, 184, 255), clip);
+  let _ = draw_money_cents(lx, ry + 2, App.gross_cents, 13, 2, pack_rgba(248, 250, 255, 255), clip);
+}
+
+fn draw_pf_label(rx: i64, ry: i64, rw: i64, rh: i64, clip: i64) -[Mem]-> unit {
+  let _ = rw;
+  let _ = rh;
+  ui_fmt(rx, ry + 2, "Platform Fee: {App.platform_pct}% (0..25%)", 12, 1, pack_rgba(96, 165, 250, 255), clip);
+}
+
+fn draw_pt_label(rx: i64, ry: i64, rw: i64, rh: i64, clip: i64) -[Mem]-> unit {
+  let _ = rw;
+  let _ = rh;
+  ui_fmt(rx, ry + 2, "Partner Rev-Share: {App.partner_pct}% (0..30%)", 12, 1, pack_rgba(167, 139, 250, 255), clip);
+}
+
+fn draw_tx_label(rx: i64, ry: i64, rw: i64, rh: i64, clip: i64) -[Mem]-> unit {
+  let _ = rw;
+  let _ = rh;
+  ui_fmt(rx, ry + 2, "Tax Withholding: {App.tax_pct}% (0..30%)", 12, 1, pack_rgba(251, 191, 36, 255), clip);
+}
+
+fn draw_escrow_panel(rx: i64, ry: i64, rw: i64, rh: i64, clip: i64) -[Mem]-> unit {
+  let card_bg = pack_rgba(20, 24, 34, 255);
+  let inner_bg = pack_rgba(13, 16, 24, 255);
+  let brd = pack_rgba(44, 54, 76, 255);
+  let txt = pack_rgba(241, 245, 255, 255);
+  let mut_c = pack_rgba(148, 163, 184, 255);
+  let c_seller = pack_rgba(16, 185, 129, 255);
+  let c_plat = pack_rgba(59, 130, 246, 255);
+  let c_part = pack_rgba(139, 92, 246, 255);
+  let c_tax = pack_rgba(245, 158, 11, 255);
+  let red = pack_rgba(248, 113, 113, 255);
+
+  // 1. Stacked Distribution Bar Card
+  let bar_card_h = 114;
+  ui_rect(rx, ry, rw, bar_card_h, 12, 1, 0, card_bg, brd, clip);
+  let mut hx = rx + 18;
+  hx += ui_text(hx, ry + 14, "MULTI-PARTY ESCROW ALLOCATION  —  GROSS: ", 12, 1, mut_c, clip);
+  let _ = draw_money_cents(hx, ry + 13, App.gross_cents, 14, 2, txt, clip);
+
+  let g = max_i64(1, App.gross_cents);
+  let bar_x = rx + 18;
+  let bar_y = ry + 42;
+  let bar_w = max_i64(40, rw - 36);
+  let bar_h = 30;
+  ui_rect(bar_x, bar_y, bar_w, bar_h, 8, 1, 0, inner_bg, brd, clip);
+
+  let w_plat = (bar_w * App.platform_cents) / g;
+  let w_part = (bar_w * App.partner_cents) / g;
+  let w_tax = (bar_w * App.tax_cents) / g;
+  let w_sell = max_i64(0, bar_w - w_plat - w_part - w_tax);
+
+  let mut bx = bar_x;
+  if w_sell > 0 {
+    ui_rect(bx, bar_y, w_sell, bar_h, 4, 0, 0, c_seller, 0, clip);
+    bx += w_sell;
+  }
+  if w_plat > 0 {
+    ui_rect(bx, bar_y, w_plat, bar_h, 0, 0, 0, c_plat, 0, clip);
+    bx += w_plat;
+  }
+  if w_part > 0 {
+    ui_rect(bx, bar_y, w_part, bar_h, 0, 0, 0, c_part, 0, clip);
+    bx += w_part;
+  }
+  if w_tax > 0 {
+    ui_rect(bx, bar_y, w_tax, bar_h, 4, 0, 0, c_tax, 0, clip);
+  }
+
+  // Legend row
+  let leg_y = bar_y + bar_h + 12;
+  let mut lx = bar_x;
+  ui_rect(lx, leg_y + 3, 10, 10, 3, 0, 0, c_seller, 0, clip);
+  lx += 16 + ui_text(lx + 16, leg_y, "Seller", 11, 1, txt, clip) + 18;
+  ui_rect(lx, leg_y + 3, 10, 10, 3, 0, 0, c_plat, 0, clip);
+  lx += 16 + ui_text(lx + 16, leg_y, "Platform", 11, 1, txt, clip) + 18;
+  ui_rect(lx, leg_y + 3, 10, 10, 3, 0, 0, c_part, 0, clip);
+  lx += 16 + ui_text(lx + 16, leg_y, "Partner", 11, 1, txt, clip) + 18;
+  ui_rect(lx, leg_y + 3, 10, 10, 3, 0, 0, c_tax, 0, clip);
+  let _ = ui_text(lx + 16, leg_y, "Tax Escrow", 11, 1, txt, clip);
+
+  // 2. 4 Party Ledger Cards (2x2 grid)
+  let grid_y = ry + bar_card_h + 12;
+  let cw = max_i64(100, (rw - 12) / 2);
+  let ch = 74;
+
+  // Seller
+  ui_rect(rx, grid_y, cw, ch, 10, 1, 0, card_bg, pack_rgba(6, 95, 70, 255), clip);
+  ui_text(rx + 14, grid_y + 10, "SELLER PAYOUT (RESIDUAL)", 11, 1, c_seller, clip);
+  let _ = draw_money_cents(rx + 14, grid_y + 30, App.seller_cents, 20, 1, txt, clip);
+  ui_fmt(rx + 14, grid_y + 54, "{App.seller_cents} cents", 11, 2, mut_c, clip);
+
+  // Platform
+  let cx2 = rx + cw + 12;
+  ui_rect(cx2, grid_y, rw - cw - 12, ch, 10, 1, 0, card_bg, pack_rgba(30, 64, 175, 255), clip);
+  ui_text(cx2 + 14, grid_y + 10, "PLATFORM FEE", 11, 1, c_plat, clip);
+  let _ = draw_money_cents(cx2 + 14, grid_y + 30, App.platform_cents, 20, 1, txt, clip);
+  ui_fmt(cx2 + 14, grid_y + 54, "{App.platform_cents} cents", 11, 2, mut_c, clip);
+
+  // Partner
+  let gy2 = grid_y + ch + 10;
+  ui_rect(rx, gy2, cw, ch, 10, 1, 0, card_bg, pack_rgba(91, 33, 182, 255), clip);
+  ui_text(rx + 14, gy2 + 10, "PARTNER REV-SHARE", 11, 1, c_part, clip);
+  let _ = draw_money_cents(rx + 14, gy2 + 30, App.partner_cents, 20, 1, txt, clip);
+  ui_fmt(rx + 14, gy2 + 54, "{App.partner_cents} cents", 11, 2, mut_c, clip);
+
+  // Tax
+  ui_rect(cx2, gy2, rw - cw - 12, ch, 10, 1, 0, card_bg, pack_rgba(146, 64, 14, 255), clip);
+  ui_text(cx2 + 14, gy2 + 10, "TAX WITHHOLDING", 11, 1, c_tax, clip);
+  let _ = draw_money_cents(cx2 + 14, gy2 + 30, App.tax_cents, 20, 1, txt, clip);
+  ui_fmt(cx2 + 14, gy2 + 54, "{App.tax_cents} cents", 11, 2, mut_c, clip);
+
+  // 3. Z3 Conservation Proof & Dust Analysis Card
+  let p_y = gy2 + ch + 12;
+  let p_h = rh - (bar_card_h + ch * 2 + 34);
+  if p_h > 70 {
+    ui_rect(rx, p_y, rw, p_h, 12, 1, 0, pack_rgba(8, 30, 26, 255), pack_rgba(16, 185, 129, 255), clip);
+    ui_text(rx + 16, p_y + 12, "Z3 FORMAL CONSERVATION PROOF:  seller + platform + partner + tax == gross", 12, 1, c_seller, clip);
+    let sum_c = App.seller_cents + App.platform_cents + App.partner_cents + App.tax_cents;
+    let diff_c = App.gross_cents - sum_c;
+    ui_fmt(rx + 16, p_y + 36, "Verified Sum: {sum_c} cents == Gross {App.gross_cents} cents  |  Discrepancy: {diff_c} cents", 13, 2, txt, clip);
+
+    if p_h > 92 {
+      let dust_n = App.remainder_cents;
+      let dst = if App.dust_to_platform == 1 { "Platform" } else { "Seller" };
+      if dust_n > 0 {
+        let mut dx = rx + 16;
+        dx += ui_fmt(dx, p_y + 62, "Naive floor/float split would LOSE {dust_n} cent(s)!  ", 12, 1, red, clip);
+        let _ = ui_text(dx, p_y + 62, if App.dust_to_platform == 1 { "Infimum routes dust deterministically -> Platform" } else { "Infimum routes dust deterministically -> Seller" }, 12, 0, c_seller, clip);
+      } else {
+        let _ = dst;
+        ui_text(rx + 16, p_y + 62, "Exact division (0 remainder cents). Try +$0.01 or 'Prime $333.33' to see dust routing!", 12, 0, mut_c, clip);
+      }
+    }
+  }
+}
+
+forma PresetBtn(label: str, act: i64, active: bool) -[Mem]-> i64 {
+  Button(
+    w: 140, h: 28, pad_x: 6, radius: 7,
+    bg: if active { pack_rgba(37, 99, 235, 255) } else { pack_rgba(28, 35, 50, 255) },
+    hover_bg: pack_rgba(59, 130, 246, 255),
+    border: 1,
+    border_col: if active { pack_rgba(96, 165, 250, 255) } else { pack_rgba(51, 65, 85, 255) },
+    align: center, on_click: act
+  ) {
+    Text(label, w: 124, h: 16, size: 11, style: 1, color: pack_rgba(248, 250, 255, 255), align: center)
+  }
+}
+
+forma EscrowScreen(vw: i64, vh: i64, preset: i64, dust_plat: i64)
+  req vw >= 640 && vw <= 4096 && vh >= 480 && vh <= 2160
+  req preset >= 0 && preset <= 3 && dust_plat >= 0 && dust_plat <= 1
+  -[Mem]-> i64
+{
+  Col(x: 0, y: 0, w: vw, h: vh, bg: pack_rgba(11, 14, 21, 255)) {
+    // Header
+    Row(h: 52, pad_x: 18, gap: 12, bg: pack_rgba(16, 20, 30, 255), border: 1, border_col: pack_rgba(44, 54, 76, 255), align: center) {
+      Text("Escrow & Split-Payment Verifier", w: 286, h: 24, size: 17, style: 1, color: pack_rgba(248, 250, 255, 255))
+      Box(w: 164, h: 24, radius: 6, bg: pack_rgba(6, 78, 59, 255), align: center) {
+        Text("Z3: ZERO CENTS LOST", w: 150, h: 16, size: 11, style: 1, color: pack_rgba(110, 231, 183, 255), align: center)
+      }
+      Spacer()
+      Button(w: 84, h: 30, radius: 7, bg: pack_rgba(30, 41, 59, 255), hover_bg: pack_rgba(51, 65, 85, 255), border: 1, border_col: pack_rgba(44, 54, 76, 255), align: center, on_click: Act::Reset) {
+        Text("Reset", w: 60, h: 18, size: 12, style: 1, color: pack_rgba(248, 250, 255, 255), align: center)
+      }
+    }
+    // Workspace
+    Row(grow: 1, pad: 14, gap: 14) {
+      Col(w: 316, pad: 12, gap: 6, radius: 12, bg: pack_rgba(20, 24, 34, 255), border: 1, border_col: pack_rgba(44, 54, 76, 255)) {
+        Text("DEAL PRESETS", w: 280, h: 16, size: 11, style: 1, color: pack_rgba(148, 163, 184, 255))
+        Row(h: 28, gap: 8) {
+          PresetBtn("Odd $100.01", Act::PresetOdd, preset == 0)
+          PresetBtn("SaaS $1999.99", Act::PresetSaas, preset == 1)
+        }
+        Row(h: 28, gap: 8) {
+          PresetBtn("Escrow $47.5k", Act::PresetEscrow, preset == 2)
+          PresetBtn("Prime $333.33", Act::PresetPrime, preset == 3)
+        }
+        Divider(color: pack_rgba(44, 54, 76, 255))
+        Box(h: 18) {
+          Slot(render: draw_gross_label)
+        }
+        Row(h: 28, gap: 6, align: center) {
+          Button(w: 56, h: 26, radius: 6, bg: pack_rgba(30, 41, 59, 255), hover_bg: pack_rgba(59, 130, 246, 255), border: 1, border_col: pack_rgba(44, 54, 76, 255), align: center, on_click: Act::CentMinus) {
+            Text("-$0.01", w: 46, h: 16, size: 11, style: 1, color: pack_rgba(248, 250, 255, 255), align: center)
+          }
+          Slider(id: 1, grow: 1, h: 22, bind: App::gross_cents, min: 100, max: 5000000, step: 100, bg: pack_rgba(14, 17, 25, 255), border_col: pack_rgba(44, 54, 76, 255), accent: pack_rgba(16, 185, 129, 255))
+          Button(w: 56, h: 26, radius: 6, bg: pack_rgba(30, 41, 59, 255), hover_bg: pack_rgba(59, 130, 246, 255), border: 1, border_col: pack_rgba(44, 54, 76, 255), align: center, on_click: Act::CentPlus) {
+            Text("+$0.01", w: 46, h: 16, size: 11, style: 1, color: pack_rgba(248, 250, 255, 255), align: center)
+          }
+        }
+        Box(h: 18) {
+          Slot(render: draw_pf_label)
+        }
+        Slider(id: 2, h: 22, bind: App::platform_pct, min: 0, max: 25, step: 1, bg: pack_rgba(14, 17, 25, 255), border_col: pack_rgba(44, 54, 76, 255), accent: pack_rgba(59, 130, 246, 255))
+        Box(h: 18) {
+          Slot(render: draw_pt_label)
+        }
+        Slider(id: 3, h: 22, bind: App::partner_pct, min: 0, max: 30, step: 1, bg: pack_rgba(14, 17, 25, 255), border_col: pack_rgba(44, 54, 76, 255), accent: pack_rgba(139, 92, 246, 255))
+        Box(h: 18) {
+          Slot(render: draw_tx_label)
+        }
+        Slider(id: 4, h: 22, bind: App::tax_pct, min: 0, max: 30, step: 1, bg: pack_rgba(14, 17, 25, 255), border_col: pack_rgba(44, 54, 76, 255), accent: pack_rgba(245, 158, 11, 255))
+        Divider(color: pack_rgba(44, 54, 76, 255))
+        Row(h: 26, gap: 8, align: center) {
+          Text("Route Dust -> Platform:", w: 205, h: 18, size: 12, style: 1, color: pack_rgba(248, 250, 255, 255))
+          Spacer()
+          Toggle(id: 5, w: 46, h: 22, checked: dust_plat == 1, on_change: Act::ToggleDust, bg: pack_rgba(14, 17, 25, 255), border_col: pack_rgba(44, 54, 76, 255), accent: pack_rgba(59, 130, 246, 255))
+        }
+      }
+      Box(grow: 1) {
+        Slot(render: draw_escrow_panel)
+      }
+    }
+  }
+}
+
+export fn init_app() -[Mem]-> i64 {
+  App.gross_cents = 10001;
+  App.platform_pct = 12;
+  App.partner_pct = 15;
+  App.tax_pct = 17;
+  App.dust_to_platform = 0;
+  App.preset_id = 0;
+  recompute();
+  1
+}
+
+export fn step_ui(
+  vw: i64, vh: i64, mx: i64, my: i64,
+  m_down: i64, m_clicked: i64, wheel_dy: i64,
+  key_char: i64, key_special: i64
+) -[Mem, Gpu]-> i64 {
+  let w = clamp_i64(vw, 640, 4096);
+  let h = clamp_i64(vh, 480, 2160);
+  ui_enable_event_driven();
+  recompute();
+
+  forma_begin_frame(w, h, mx, my, m_clicked, wheel_dy);
+  forma_set_input(m_down, key_char, key_special, host_time_ms());
+  let act = EscrowScreen(w, h, App.preset_id, App.dust_to_platform);
+
+  if act == Act::PresetOdd {
+    App.gross_cents = 10001;
+    App.platform_pct = 12;
+    App.partner_pct = 15;
+    App.tax_pct = 17;
+    App.preset_id = 0;
+    sfx_click();
+  } else if act == Act::PresetSaas {
+    App.gross_cents = 199999;
+    App.platform_pct = 15;
+    App.partner_pct = 10;
+    App.tax_pct = 20;
+    App.preset_id = 1;
+    sfx_click();
+  } else if act == Act::PresetEscrow {
+    App.gross_cents = 4750000;
+    App.platform_pct = 5;
+    App.partner_pct = 3;
+    App.tax_pct = 18;
+    App.preset_id = 2;
+    sfx_click();
+  } else if act == Act::PresetPrime {
+    App.gross_cents = 33333;
+    App.platform_pct = 17;
+    App.partner_pct = 19;
+    App.tax_pct = 13;
+    App.preset_id = 3;
+    sfx_click();
+  } else if act == Act::CentMinus {
+    App.gross_cents = clamp_i64(App.gross_cents - 1, 100, 10000000);
+    sfx_click();
+  } else if act == Act::CentPlus {
+    App.gross_cents = clamp_i64(App.gross_cents + 1, 100, 10000000);
+    sfx_click();
+  } else if act == Act::ToggleDust {
+    App.dust_to_platform = 1 - App.dust_to_platform;
+    sfx_click();
+  } else if act == Act::Reset {
+    let _ = init_app();
+    sfx_clack();
+  }
+
+  recompute();
+  gfx_set_cursor(forma_cursor());
+  gfx_end_frame()
+}
+
+test "escrow_split preserves exact cent conservation on odd and prime amounts" {
+  let g1 = 10001;
+  let pf1 = calc_share_cents(g1, 12);
+  let pt1 = calc_share_cents(g1, 15);
+  let tx1 = calc_share_cents(g1, 17);
+  let sl1 = calc_residual_cents(g1, pf1, pt1, tx1);
+  assert(verify_conservation(g1, sl1, pf1, pt1, tx1) == 0);
+
+  let g2 = 33333;
+  let pf2 = calc_share_cents(g2, 17);
+  let pt2 = calc_share_cents(g2, 19);
+  let tx2 = calc_share_cents(g2, 13);
+  let sl2 = calc_residual_cents(g2, pf2, pt2, tx2);
+  assert(verify_conservation(g2, sl2, pf2, pt2, tx2) == 0);
+}
