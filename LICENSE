@@ -2,18 +2,19 @@
 
 Copyright (c) 2026 Yehuda Aminadav. All rights reserved.
 
-This repository (`infimum`) — including `crates/infimum-lang`, `crates/infimum-web`,
-and `apps/infimum-code` — is dual-licensed under your choice of:
+This repository (`infimum`) — including `crates/infimum-lang`, `crates/infimum-rt`,
+`crates/infimum-web`, `apps/infimum-code`, and `sdk/` — is dual-licensed under your choice of:
 
 1. **GNU Affero General Public License, Version 3.0 (`AGPL-3.0-only`)**
    — Full license text below. Free for open-source projects, research, evaluation,
    and local development, subject to the copyleft and network-use provisions of
    GNU AGPLv3.
 2. **Infimum Commercial License**
-   — Required for embedding the Infimum compiler, Z3 verifier, `infimum-web`
-   runtime, or `infimum-code` components into proprietary/closed-source products
-   or hosted/networked commercial services without disclosing your source code
-   under AGPLv3.
+   — Required for embedding the Infimum compiler, Z3 verifier, `infimum-rt`
+   headless sandbox runtime (`infimum-rt-serve`, `infimum-rt-exec`, C ABI, and
+   SDKs), `infimum-web` runtime, or `infimum-code` components into
+   proprietary/closed-source products or hosted/networked commercial services
+   without disclosing your source code under AGPLv3.
    — For commercial licensing, Enterprise SDKs, or custom SLAs, contact:
      **`licensing@infimum-lang.org`**
 
@@ -41,9 +42,9 @@ Version 3.0, the copyright holder grants you the following additional permission
    does not trigger AGPLv3 obligations on your application code.
 
 This exception does **not** apply to distributing or providing networked access
-to the Infimum compiler, Z3 verifier, `infimum-web` runtime, or `infimum-code`
-itself as part of a proprietary product or SaaS — those uses require either
-compliance with AGPLv3 or an Infimum Commercial License.
+to the Infimum compiler, Z3 verifier, `infimum-rt` headless runtime, `infimum-web`
+runtime, or `infimum-code` itself as part of a proprietary product or SaaS — those
+uses require either compliance with AGPLv3 or an Infimum Commercial License.
 
 ================================================================================
 

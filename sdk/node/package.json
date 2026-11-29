@@ -1,0 +1,24 @@
+{
+  "name": "@infimum/rt",
+  "version": "0.3.0",
+  "description": "Zero-dependency Node.js/TypeScript SDK for Infimum RT — Z3-verified headless WebAssembly B2B capsule sandbox",
+  "type": "module",
+  "main": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs"
+    }
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/sdk.test.mjs"
+  },
+  "license": "AGPL-3.0-only OR LicenseRef-Infimum-Commercial",
+  "author": "Yehuda Aminadav",
+  "homepage": "https://infimum-lang.org",
+  "repository": "https://github.com/aminadav-ai/infimum"
+}

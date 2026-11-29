@@ -7,11 +7,12 @@ use infimum_lang::parser::parse_module_from_path;
 use infimum_lang::passport_crypto::generate_keypair;
 use infimum_lang::store::GraphStore;
 use infimum_lang::strata_wasm::build_strata_wasm_from_module_signed;
-use infimum_rt::net::{format_curl_resolve_entry, validate_outbound_url};
-use infimum_rt::{CapsuleEngine, ExecutionPolicy, MapSecretProvider, RtError, SecretProvider};
+use infimum_rt::net::validate_outbound_url;
+use infimum_rt::{
+    CapsuleEngine, ExecutionPolicy, MapSecretProvider, RtError, SecretProvider, SecretVault,
+};
 use serde_json::Value;
 use std::collections::BTreeSet;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -68,10 +69,10 @@ fn test_e2e_three_b2b_reference_capsules() {
     let pricing_ifw = compile_ifm_file(&b2b_dir.join("fintech_pricing.ifm"), None);
     let policy = ExecutionPolicy::default();
     let pricing_cap = CapsuleEngine::load_ifw(pricing_ifw, &policy).expect("load fintech_pricing");
-    let res = CapsuleEngine::execute_json(
+    let res = CapsuleEngine::execute(
         &pricing_cap,
         r#"{"amount": 100.00, "discount_pct": 0.10, "tax_rate": 0.20, "currency": "EUR"}"#,
-        None,
+        SecretVault::empty(),
         &policy,
     )
     .expect("execute fintech_pricing");
@@ -85,10 +86,10 @@ fn test_e2e_three_b2b_reference_capsules() {
     // 2. RBAC & Quota Policy Validator
     let policy_ifw = compile_ifm_file(&b2b_dir.join("policy_validator.ifm"), None);
     let policy_cap = CapsuleEngine::load_ifw(policy_ifw, &policy).expect("load policy_validator");
-    let ok_res = CapsuleEngine::execute_json(
+    let ok_res = CapsuleEngine::execute(
         &policy_cap,
         r#"{"role": "analyst", "action": "write", "daily_used": 2500, "requested": 500}"#,
-        None,
+        SecretVault::empty(),
         &policy,
     )
     .expect("execute policy_validator (allow)");
@@ -97,10 +98,10 @@ fn test_e2e_three_b2b_reference_capsules() {
     assert_eq!(ok_v["reason"], "approved");
     assert_eq!(ok_v["remaining_quota"], 7000);
 
-    let deny_res = CapsuleEngine::execute_json(
+    let deny_res = CapsuleEngine::execute(
         &policy_cap,
         r#"{"role": "viewer", "action": "delete", "daily_used": 0, "requested": 1}"#,
-        None,
+        SecretVault::empty(),
         &policy,
     )
     .expect("execute policy_validator (deny)");
@@ -119,13 +120,15 @@ fn test_e2e_three_b2b_reference_capsules() {
     let mut secrets = MapSecretProvider::new();
     secrets.insert("api.stripe.com", "sk_live_mock_key_0123456789abcdef");
     let secret_val = secrets.resolve("api.stripe.com").expect("vault secret");
+    let mut stripe_vault = SecretVault::empty();
+    stripe_vault.insert_bearer("api.stripe.com", secret_val);
 
-    let stripe_res = CapsuleEngine::execute_json_with_http(
+    let stripe_res = CapsuleEngine::execute_with_http(
         &stripe_cap,
         r#"{"amount": 49.95, "currency": "USD"}"#,
-        Some(&secret_val),
+        stripe_vault,
         &stripe_policy,
-        Some(&|_method, _url, _auth, _body| Ok(b"{\"id\":\"ch_ok\"}".to_vec())),
+        Some(&|_method, _url, _hdr, _body| Ok(b"{\"id\":\"ch_ok\"}".to_vec())),
     )
     .expect("execute secret_api_rule");
     let sv: Value = serde_json::from_str(&stripe_res.output_json).expect("valid JSON");
@@ -149,10 +152,10 @@ fn test_signed_capsule_and_tamper_rejection() {
     // Valid signed capsule passes load & execution
     let cap = CapsuleEngine::load_ifw(signed_ifw.clone(), &strict_policy)
         .expect("signed capsule must pass strict policy");
-    let res = CapsuleEngine::execute_json(
+    let res = CapsuleEngine::execute(
         &cap,
         r#"{"amount": 50.00, "tax_rate": 0.10}"#,
-        None,
+        SecretVault::empty(),
         &strict_policy,
     )
     .expect("execute signed capsule");
@@ -207,7 +210,7 @@ export fn cap_execute(in_len: i64) -[Mem]-> i64 {
 
     let cap = CapsuleEngine::load_ifw(ifw, &policy).expect("load infinite loop capsule");
     let t0 = Instant::now();
-    let err = CapsuleEngine::execute_json(&cap, "{}", None, &policy)
+    let err = CapsuleEngine::execute(&cap, "{}", SecretVault::empty(), &policy)
         .expect_err("infinite loop must trap with OutOfFuel");
     let elapsed_ms = t0.elapsed().as_millis();
 
@@ -257,21 +260,23 @@ fn test_vault_secret_injected_and_zeroized() {
     let secret_raw = "sk_live_zero_trust_vault_9876543";
     vault.insert("api.stripe.com", secret_raw);
     let secret_val = vault.resolve("api.stripe.com").expect("vault secret");
+    let mut secret_vault = SecretVault::empty();
+    secret_vault.insert_bearer("default", secret_val);
 
     type ObservedCalls = Arc<Mutex<Vec<(String, Option<String>)>>>;
     let observed_calls: ObservedCalls = Arc::new(Mutex::new(Vec::new()));
     let obs_clone = Arc::clone(&observed_calls);
 
-    let res = CapsuleEngine::execute_json_with_http(
+    let res = CapsuleEngine::execute_with_http(
         &cap,
         r#"{"amount": 125.50, "currency": "USD"}"#,
-        Some(&secret_val),
+        secret_vault,
         &policy,
-        Some(&move |_method, url, auth, _body| {
+        Some(&move |_method, url, hdr, _body| {
             obs_clone
                 .lock()
                 .unwrap()
-                .push((url.to_string(), auth.map(str::to_string)));
+                .push((url.to_string(), hdr.map(|(_, v)| v.to_string())));
             Ok(b"{\"ok\":true}".to_vec())
         }),
     )
@@ -446,16 +451,19 @@ export fn cap_execute(in_len: i64) -[Mem, Net("api.stripe.com"), Net("api.fx.com
     let calls: ObservedCalls = Arc::new(Mutex::new(Vec::new()));
     let calls_cl = Arc::clone(&calls);
 
-    let res = CapsuleEngine::execute_json_with_http(
+    let mut pinned_vault = SecretVault::empty();
+    pinned_vault.insert_bearer("default", "sk_live_pinned_only_stripe");
+
+    let res = CapsuleEngine::execute_with_http(
         &cap,
         "{}",
-        Some("sk_live_pinned_only_stripe"),
+        pinned_vault,
         &policy,
-        Some(&move |_method, url, auth, _body| {
+        Some(&move |_method, url, hdr, _body| {
             calls_cl
                 .lock()
                 .unwrap()
-                .push((url.to_string(), auth.map(str::to_string)));
+                .push((url.to_string(), hdr.map(|(_, v)| v.to_string())));
             Ok(b"{\"big_response\":\"must_be_discarded_at_dst_0\"}".to_vec())
         }),
     )
@@ -479,20 +487,6 @@ export fn cap_execute(in_len: i64) -[Mem, Net("api.stripe.com"), Net("api.fx.com
 }
 
 #[test]
-fn test_curl_resolve_pinning_formats_ipv4_and_ipv6() {
-    let v4 = IpAddr::V4(Ipv4Addr::new(54, 187, 205, 235));
-    assert_eq!(
-        format_curl_resolve_entry("api.stripe.com", 443, v4),
-        "api.stripe.com:443:54.187.205.235"
-    );
-    let v6 = IpAddr::V6(Ipv6Addr::new(0x2606, 0x4700, 0, 0, 0, 0, 0, 1));
-    assert_eq!(
-        format_curl_resolve_entry("api.stripe.com", 443, v6),
-        "api.stripe.com:443:[2606:4700::1]"
-    );
-}
-
-#[test]
 fn test_infimum_rt_cargo_tree_zero_gpu() {
     let output = Command::new("cargo")
         .args(["tree", "-p", "infimum-rt"])
@@ -511,4 +505,195 @@ fn test_infimum_rt_cargo_tree_zero_gpu() {
             "infimum-rt dependency tree MUST NOT contain '{forbidden}'"
         );
     }
+}
+
+#[test]
+fn test_pure_rust_http_custom_header_chunked_and_redirect_block() {
+    use infimum_rt::net::{execute_http_over_stream, validate_secret_header_name};
+    use std::io::{Cursor, Read, Write};
+
+    struct DuplexStream {
+        written: Vec<u8>,
+        response: Cursor<Vec<u8>>,
+    }
+    impl Read for DuplexStream {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.response.read(buf)
+        }
+    }
+    impl Write for DuplexStream {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.written.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    // 1. Custom header + chunked response decoding
+    let chunked_resp = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7\r\n{\"ok\":1\r\n1\r\n}\r\n0\r\n\r\n";
+    let mut s = DuplexStream {
+        written: Vec::new(),
+        response: Cursor::new(chunked_resp.to_vec()),
+    };
+    let resp = execute_http_over_stream(
+        &mut s,
+        "GET",
+        "api.stripe.com",
+        "/v1/charges",
+        Some(("X-API-Key", "sk_live_custom_123")),
+        None,
+        4096,
+    )
+    .expect("chunked 200 response should succeed");
+    assert_eq!(resp.status_code, 200);
+    assert_eq!(resp.body, br#"{"ok":1}"#);
+    let sent = String::from_utf8_lossy(&s.written);
+    assert!(sent.contains("GET /v1/charges HTTP/1.1\r\n"));
+    assert!(sent.contains("X-API-Key: sk_live_custom_123\r\n"));
+
+    // 2. Redirects MUST be blocked (zero-redirect policy)
+    let redirect_resp = b"HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/latest/meta-data/\r\nContent-Length: 0\r\n\r\n";
+    let mut s2 = DuplexStream {
+        written: Vec::new(),
+        response: Cursor::new(redirect_resp.to_vec()),
+    };
+    let err = execute_http_over_stream(
+        &mut s2,
+        "GET",
+        "api.stripe.com",
+        "/redirect",
+        None,
+        None,
+        4096,
+    )
+    .expect_err("302 redirect MUST be blocked");
+    assert!(err.to_string().contains("redirect"));
+
+    // 3. Transport header override & CRLF injection rejected
+    assert!(validate_secret_header_name("Host").is_err());
+    assert!(validate_secret_header_name("Content-Length").is_err());
+    assert!(validate_secret_header_name("X-Bad\r\nInject").is_err());
+    assert!(validate_secret_header_name("X-Stripe-Key").is_ok());
+}
+
+#[test]
+fn test_multi_secret_vault_custom_header_and_audit_trail() {
+    use infimum_rt::{JsonlAuditSink, SecretVault};
+    use std::sync::Mutex;
+
+    let ifw = compile_ifm_file(
+        &workspace_root().join("crates/infimum-lang/examples/b2b/secret_api_rule.ifm"),
+        None,
+    );
+    let mut policy = ExecutionPolicy::default();
+    policy.allowed_net_domains.insert("api.stripe.com".to_string());
+    let cap = CapsuleEngine::load_ifw(ifw, &policy).expect("load secret_api_rule");
+
+    let mut vault = SecretVault::empty();
+    vault.insert_bearer("default", "fallback_should_not_be_used");
+    vault.insert_header("api.stripe.com", "X-Stripe-Key", "", "sk_live_domain_scoped_999");
+
+    let captured_hdr: Arc<Mutex<Option<(String, String)>>> = Arc::new(Mutex::new(None));
+    let captured_clone = Arc::clone(&captured_hdr);
+    let mock = move |_method: &str,
+                     _url: &str,
+                     hdr: Option<(&str, &str)>,
+                     _body: Option<&str>|
+     -> Result<Vec<u8>, infimum_rt::RtError> {
+        *captured_clone.lock().unwrap() = hdr.map(|(k, v)| (k.to_string(), v.to_string()));
+        Ok(br#"{"status":"settled"}"#.to_vec())
+    };
+
+    let res = CapsuleEngine::execute_with_http(
+        &cap,
+        r#"{"amount":500}"#,
+        vault,
+        &policy,
+        Some(&mock),
+    )
+    .expect("execute with multi-secret vault");
+
+    assert!(res.ok, "capsule execution failed: {:?}", res.error_code);
+    assert_eq!(
+        *captured_hdr.lock().unwrap(),
+        Some((
+            "X-Stripe-Key".to_string(),
+            "sk_live_domain_scoped_999".to_string()
+        ))
+    );
+    assert_eq!(res.audit.status, "ok");
+    assert_eq!(res.audit.capsule_blake3.len(), 64);
+    assert!(res.audit.peak_memory_bytes > 0);
+    assert!(res.audit.fuel_consumed > 0);
+    assert_eq!(res.audit.egress_events.len(), 1);
+    let ev = &res.audit.egress_events[0];
+    assert_eq!(ev.domain, "api.stripe.com");
+    assert!(ev.allowed);
+    assert!(ev.secret_injected);
+    assert_eq!(ev.header_name.as_deref(), Some("X-Stripe-Key"));
+    assert_eq!(ev.status_code, Some(200));
+
+    // Verify JSONL audit sink round-trip
+    let tmp = std::env::temp_dir().join("infimum_rt_test_audit.jsonl");
+    let _ = std::fs::remove_file(&tmp);
+    let sink = JsonlAuditSink::new(&tmp);
+    sink.write_record(&res.audit).expect("write jsonl audit");
+    let line = std::fs::read_to_string(&tmp).expect("read jsonl audit");
+    let parsed: infimum_rt::AuditRecord =
+        serde_json::from_str(line.trim()).expect("parse audit jsonl");
+    assert_eq!(parsed.capsule_blake3, res.audit.capsule_blake3);
+    assert_eq!(parsed.egress_events.len(), 1);
+    let _ = std::fs::remove_file(&tmp);
+}
+
+#[test]
+fn test_c_ffi_execute_json_roundtrip() {
+    use infimum_rt::ffi::{infimum_rt_execute_json, infimum_rt_free_string};
+    use std::ffi::{CStr, CString};
+
+    let ifw = compile_ifm_file(
+        &workspace_root().join("crates/infimum-lang/examples/b2b/fintech_pricing.ifm"),
+        None,
+    );
+    let input = CString::new(
+        r#"{"amount": 100.00, "discount_pct": 0.10, "tax_rate": 0.20, "currency": "EUR"}"#,
+    )
+    .expect("input cstr");
+    let ptr = unsafe {
+        infimum_rt_execute_json(
+            ifw.as_ptr(),
+            ifw.len(),
+            input.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    assert!(!ptr.is_null(), "FFI must return non-null JSON pointer");
+    let json_str = unsafe { CStr::from_ptr(ptr) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { infimum_rt_free_string(ptr) };
+
+    let val: serde_json::Value = serde_json::from_str(&json_str).expect("valid JSON from FFI");
+    assert_eq!(val["ok"], serde_json::json!(true), "FFI output: {json_str}");
+    assert!(val["audit"]["capsule_blake3"].is_string());
+    assert!(val["audit"]["fuel_consumed"].as_u64().unwrap_or(0) > 0);
+}
+
+#[test]
+fn test_no_curl_subprocess_in_net_rs() {
+    let net_rs = std::fs::read_to_string(
+        workspace_root().join("crates/infimum-rt/src/net.rs"),
+    )
+    .expect("read net.rs");
+    assert!(
+        !net_rs.contains("Command::new(\"curl\")"),
+        "net.rs MUST NOT spawn external curl subprocesses"
+    );
+    assert!(
+        !net_rs.contains("std::process::Command"),
+        "net.rs MUST NOT depend on std::process::Command"
+    );
 }

@@ -3,14 +3,17 @@
 
 #![deny(clippy::todo, clippy::unimplemented, dead_code, unused_must_use)]
 
+pub mod audit;
 pub mod engine;
+pub mod ffi;
 pub mod net;
 pub mod policy;
 pub mod vault;
 
+pub use audit::{AuditRecord, EgressAuditEvent, JsonlAuditSink};
 pub use engine::{CapsuleEngine, CompiledCapsule, ExecuteResult};
-pub use policy::ExecutionPolicy;
-pub use vault::{EnvSecretProvider, MapSecretProvider, SecretProvider};
+pub use policy::{parse_hex_pubkey32, ExecutionPolicy};
+pub use vault::{EnvSecretProvider, MapSecretProvider, SecretEntry, SecretProvider, SecretVault};
 
 use std::fmt;
 

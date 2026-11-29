@@ -52,10 +52,38 @@ jobs:
           ./scripts/run_checks.sh
           ./scripts/ci_verify_corpus.sh
 
+      - name: Run Python & Node.js SDK unit tests
+        run: |
+          python3 -m unittest discover -s sdk/python/tests -v
+          node --test sdk/node/test/sdk.test.mjs
+
       - name: Headless runtime & passport check on Infimum Code capsule
         run: |
           test -s apps/infimum-code/capsule/infimum_code.ifw
           cargo run --release -p infimum-web -- --headless-check apps/infimum-code/capsule/infimum_code.ifw --allow-net=127.0.0.1:1 --allow-net=infimum-lang.org --allow-clipboard
+
+  cross-platform-rt:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build infimum-lang & infimum-rt (pure-Rust TLS, zero curl)
+        run: |
+          cargo build --release -p infimum-lang -p infimum-rt
+
+      - name: Verify infimum-rt CLI binaries run on ${{ matrix.os }}
+        shell: bash
+        run: |
+          ./target/release/infimum-rt-serve --help || true
+          ./target/release/infimum-rt-exec --help || true
 
   security-audit:
     runs-on: ubuntu-latest

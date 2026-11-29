@@ -1,40 +1,97 @@
 // Copyright (c) 2026 Yehuda Aminadav
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Infimum-Commercial
+//
+// CLI runner for executing Z3-verified `.ifw` business-logic capsules in the zero-GPU
+// headless B2B sandbox (`infimum-rt`).
 
-use infimum_rt::{CapsuleEngine, ExecutionPolicy};
+use infimum_rt::net::parse_url_authority;
+use infimum_rt::{
+    CapsuleEngine, EnvSecretProvider, ExecutionPolicy, JsonlAuditSink, SecretProvider, SecretVault,
+};
 use std::env;
 use std::fs;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
-    if args.is_empty() {
+    if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         eprintln!(
-            "Usage: infimum-rt-exec <capsule.ifw> --input <json> [--secret <val>] [--fuel <n>] [--pubkey <hex|path>] [--allow-net <domain>] [--mock-net]"
+            "Usage: infimum-rt-exec <capsule.ifw> --input <json|@path> [options]\n\
+             Options:\n\
+               --secret-env <ENV_VAR>                Read default Bearer secret from ENV_VAR\n\
+               --secret-header <domain=Hdr:Prefix=ENV_VAR>\n\
+                                                     Domain-scoped secret & custom header from ENV_VAR\n\
+               --fuel <n>                            Max Wasm fuel (default: 5000000)\n\
+               --max-mem-bytes <n>                   Max linear memory bytes (default: 2097152)\n\
+               --pubkey <hex|path>                   Trusted Ed25519 public key (enables --require-signature)\n\
+               --require-signature                   Require valid Ed25519 signature\n\
+               --allow-unproved                      Allow z3_obligations_proved=0 (dev only)\n\
+               --allow-net <domain>                  Allow HTTPS egress domain (repeatable)\n\
+               --audit-log <path.jsonl>              Append structured JSON audit record to JSONL file\n\
+               --mock-net                            Deterministic mock egress transport for tests"
         );
         return ExitCode::FAILURE;
     }
+
     let ifw_path = &args[0];
     let mut input_json = String::from("{}");
-    let mut secret_val: Option<String> = None;
+    let mut vault = SecretVault::empty();
     let mut mock_net = false;
+    let mut audit_log_path: Option<PathBuf> = None;
     let mut policy = ExecutionPolicy::default();
 
     let mut i = 1usize;
     while i < args.len() {
         match args[i].as_str() {
             "--input" if i + 1 < args.len() => {
-                input_json = args[i + 1].clone();
+                let raw = &args[i + 1];
+                input_json = if let Some(path) = raw.strip_prefix('@') {
+                    match fs::read_to_string(path) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            eprintln!("Failed to read input file '{path}': {e}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                } else {
+                    raw.clone()
+                };
                 i += 2;
             }
-            "--secret" if i + 1 < args.len() => {
-                secret_val = Some(args[i + 1].clone());
+            "--secret-env" if i + 1 < args.len() => {
+                let provider = EnvSecretProvider::new("");
+                if let Some(val) = provider.resolve(&args[i + 1]) {
+                    vault.insert_bearer("default", val);
+                }
+                i += 2;
+            }
+            "--secret-header" if i + 1 < args.len() => {
+                let spec = &args[i + 1];
+                let parts: Vec<&str> = spec.splitn(3, '=').collect();
+                if parts.len() == 3 {
+                    let domain = parts[0];
+                    let (hdr_name, hdr_prefix) = match parts[1].split_once(':') {
+                        Some((h, p)) => (h, p),
+                        None => (parts[1], ""),
+                    };
+                    let provider = EnvSecretProvider::new("");
+                    if let Some(val) = provider.resolve(parts[2]) {
+                        vault.insert_header(domain, hdr_name, hdr_prefix, val);
+                    }
+                }
                 i += 2;
             }
             "--fuel" if i + 1 < args.len() => {
                 if let Ok(f) = args[i + 1].parse::<u64>() {
                     policy.fuel_limit = f;
+                }
+                i += 2;
+            }
+            "--max-mem-bytes" if i + 1 < args.len() => {
+                if let Ok(m) = args[i + 1].parse::<usize>() {
+                    policy.max_memory_bytes = m;
                 }
                 i += 2;
             }
@@ -46,10 +103,22 @@ fn main() -> ExitCode {
                 }
                 i += 2;
             }
+            "--require-signature" => {
+                policy.require_signature = true;
+                i += 1;
+            }
+            "--allow-unproved" => {
+                policy.require_z3_proved = false;
+                i += 1;
+            }
             "--allow-net" if i + 1 < args.len() => {
                 policy
                     .allowed_net_domains
                     .insert(args[i + 1].to_ascii_lowercase());
+                i += 2;
+            }
+            "--audit-log" if i + 1 < args.len() => {
+                audit_log_path = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             "--mock-net" => {
@@ -84,25 +153,28 @@ fn main() -> ExitCode {
     let observed_calls: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
     let exec_res = if mock_net {
         let obs = Arc::clone(&observed_calls);
-        let expected_auth = secret_val
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .map(|s| format!("Bearer {s}"));
-        CapsuleEngine::execute_json_with_http(
+        let verify_vault = vault.clone();
+        CapsuleEngine::execute_with_http(
             &capsule,
             &input_json,
-            secret_val.as_deref(),
+            vault,
             &policy,
-            Some(&move |method, url, auth, _body| {
-                let auth_matches_secret = match (&expected_auth, auth) {
-                    (Some(exp), Some(got)) => exp == got,
+            Some(&move |method, url, hdr, _body| {
+                let expected_hdr = parse_url_authority(url)
+                    .and_then(|(_, host, _)| {
+                        verify_vault.resolve_for_domain(&host.to_ascii_lowercase())
+                    })
+                    .map(|entry| (entry.header_name.clone(), entry.formatted_header_value()));
+                let auth_matches_secret = match (&expected_hdr, hdr) {
+                    (Some((ek, ev)), Some((gk, gv))) => ek.eq_ignore_ascii_case(gk) && ev == gv,
                     _ => false,
                 };
                 if let Ok(mut g) = obs.lock() {
                     g.push(serde_json::json!({
                         "method": method,
                         "url": url,
-                        "has_auth": auth.is_some(),
+                        "has_auth": hdr.is_some(),
+                        "header_name": hdr.map(|(k, _)| k),
                         "auth_matches_secret": auth_matches_secret,
                     }));
                 }
@@ -110,11 +182,15 @@ fn main() -> ExitCode {
             }),
         )
     } else {
-        CapsuleEngine::execute_json(&capsule, &input_json, secret_val.as_deref(), &policy)
+        CapsuleEngine::execute(&capsule, &input_json, vault, &policy)
     };
 
     match exec_res {
         Ok(res) => {
+            if let Some(path) = audit_log_path {
+                let sink = JsonlAuditSink::new(path);
+                let _ = sink.write_record(&res.audit);
+            }
             let mut v = serde_json::to_value(&res).unwrap_or_default();
             if mock_net {
                 if let Some(obj) = v.as_object_mut() {

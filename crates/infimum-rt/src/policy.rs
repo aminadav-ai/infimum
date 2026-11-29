@@ -19,11 +19,11 @@ pub struct ExecutionPolicy {
     pub allowed_net_domains: BTreeSet<String>,
     /// Hard linear memory ceiling in bytes (default: 2 MiB).
     pub max_memory_bytes: usize,
-    /// Deterministic Wasm instruction fuel limit per `execute_json` call (default: 5,000,000).
+    /// Deterministic Wasm instruction fuel limit per `execute` call (default: 5,000,000).
     pub fuel_limit: u64,
     /// Outbound HTTP request timeout in milliseconds (default: 5,000 ms).
     pub http_timeout_ms: u64,
-    /// Maximum number of outbound HTTP requests allowed per `execute_json` call.
+    /// Maximum number of outbound HTTP requests allowed per `execute` call.
     pub max_http_requests: u32,
     /// Maximum HTTP response payload size in bytes (default: 256 KiB).
     pub max_http_response_bytes: usize,
@@ -56,4 +56,22 @@ impl ExecutionPolicy {
             ..Self::default()
         }
     }
+}
+
+/// Parse a 64-character hex string into a 32-byte Ed25519 public key.
+pub fn parse_hex_pubkey32(hex: &str) -> Result<[u8; 32], String> {
+    let s = hex.trim().strip_prefix("0x").unwrap_or(hex.trim());
+    if s.len() != 64 {
+        return Err(format!(
+            "Ed25519 public key hex must be 64 characters (32 bytes), got {}",
+            s.len()
+        ));
+    }
+    let mut out = [0u8; 32];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let byte_str = &s[i * 2..i * 2 + 2];
+        *slot = u8::from_str_radix(byte_str, 16)
+            .map_err(|_| format!("Invalid hex byte '{byte_str}' in Ed25519 public key"))?;
+    }
+    Ok(out)
 }

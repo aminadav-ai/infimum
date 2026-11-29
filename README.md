@@ -34,8 +34,14 @@ When Large Language Models generate code, traditional compilers only check synta
                                   │ .ifw capsule (17–108 KB)
                                   ▼
    ┌─────────────────────────────────────────────────────────────┐
-   │                Zero-Chromium Native Runtime                 │
-   │       infimum-web (wgpu Vulkan/GL/WebGL2 + wasmi fuel)      │
+   │                   Execution Runtimes                        │
+   │  ┌──────────────────────────┐  ┌─────────────────────────┐  │
+   │  │  infimum-rt (Headless)   │  │ infimum-web (Native UI) │  │
+   │  │  Zero-GPU B2B Sandbox    │  │ wgpu Vulkan/GL/WebGL2   │  │
+   │  │  wasmi fuel + 2 MiB RAM  │  │ Forma 2D/3D GPU Apps    │  │
+   │  │  Pure-Rust TLS + Vault   │  │ 19–55 KB Capsules       │  │
+   │  │  HTTP Sidecar + C/Py/JS  │  │                         │  │
+   │  └──────────────────────────┘  └─────────────────────────┘  │
    └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -55,8 +61,29 @@ No heavy LLVM or `rustc` toolchain required. The Infimum direct compiler produce
 ### 4. Zero-Chromium Native UI & Runtime (`infimum-web`)
 Forget 150 MB Chromium runtimes. Infimum apps run on `infimum-web`, a lightweight native Rust engine powered by `wgpu` (Vulkan/Metal/OpenGL) and `wasmi` per-frame fuel metering. Interactive widgets, SDF 2D text, and 3D PBR meshes are rendered in single-digit milliseconds with native startup times under 10 ms.
 
-### 5. Built for AI Agents & MCP
+### 5. Zero-GPU Headless B2B Sandbox (`infimum-rt`)
+Designed for **AI Agent Platforms, FinTech Pricing/Billing, and Policy-as-Code** workloads. `infimum-rt` executes Ed25519-signed, Z3-verified `.ifw` capsules inside a `wasmi` sandbox with strict `fuel` and `2 MiB` linear memory limits:
+- **Pure-Rust TLS Egress (`rustls` + `webpki-roots`):** zero `curl` subprocesses, TCP IP-pinning against DNS rebinding, SSRF blocking (RFC 1918 + `169.254.169.254` IMDS), zero redirects.
+- **Multi-Secret Vault:** domain-scoped credentials with custom headers (`Authorization: Bearer`, `X-API-Key`, etc.) injected strictly on the host side — raw secrets never enter Wasm linear memory.
+- **Structured JSON Audit Trail:** every invocation emits an `AuditRecord` (capsule BLAKE3 hash, Ed25519 signer pubkey, Z3 proof obligations, fuel consumed, peak Wasm RAM, allowed/blocked egress events) ready for SOC2 / ISO-27001 / FinTech compliance.
+- **Multi-Stack Integration:** HTTP JSON sidecar (`infimum-rt-serve` + distroless `Dockerfile`), C ABI (`libinfimum_rt.so`/`.dylib`/`.dll` + `include/infimum_rt.h`), zero-dependency **Python SDK** (`sdk/python/`) and **Node.js/TypeScript SDK** (`sdk/node/`).
+
+### 6. Built for AI Agents & MCP
 Infimum provides a first-class Model Context Protocol server via `infimum mcp`, allowing Claude, Cursor, OpenAI, or local agents to verify, compile, and execute sandboxed code with deterministic feedback loops.
+
+---
+
+## Measured B2B Benchmarks (`benchmarks/llm_b2b_bench/RESULTS.md`)
+
+Reproducible with `python3 benchmarks/llm_b2b_bench/rt_perf_bench.py`:
+
+| Metric | Measured Result |
+| :--- | :--- |
+| **B2B Capsule Sizes** (`fintech_pricing`, `policy_validator`, `secret_api_rule`) | **6.82 – 7.81 KB** |
+| **Pre-Execution Defect Rejection** (broken `dec64` contract, `Secret<T>` leak, unbounded loop, shadow `Net` egress) | **4 / 4 (100%) blocked at compile time** |
+| **Warm Sandbox Latency (`infimum-rt-serve`)** | **293 µs p50** (512 KiB peak Wasm RAM, 261 Z3 obligations proved) |
+| **Cold Start via Python C-ABI (`libinfimum_rt.so`)** | **959 µs p50** (`load_ifw` + passport verify + `wasmi` + execute) |
+| **Sidecar Throughput (`infimum-rt-serve` + JSONL Audit Log)** | **773.5 RPS** single-client sequential (1.26 ms p50 E2E) |
 
 ---
 
@@ -162,12 +189,33 @@ ProjectInfimum/infimum/
 cargo build --release --workspace
 ```
 
-This builds three core binaries:
+This builds the core binaries & shared library:
 - `target/release/infimum` (CLI, compiler, Z3 verifier, MCP server)
-- `target/release/infimum-web` (Native sandbox capsule runtime)
+- `target/release/infimum-rt-exec` (Headless B2B capsule CLI runner)
+- `target/release/infimum-rt-serve` (Multi-threaded HTTP JSON Sidecar server for Python/Node/Go/Java backends)
+- `target/release/libinfimum_rt.so` (C ABI shared library + `crates/infimum-rt/include/infimum_rt.h`)
+- `target/release/infimum-web` (Native GPU sandbox capsule runtime)
 - `target/release/infimum-agentd` (Sandboxed agent execution daemon)
 
-### 2. Verify and Compile an Infimum File
+### 2. Verify, Compile & Serve a B2B Capsule (`infimum-rt`)
+
+```bash
+# Verify & compile B2B FinTech pricing capsule (261 Z3 obligations, 7.8 KB .ifw)
+./target/release/infimum compile-wasm crates/infimum-lang/examples/b2b/fintech_pricing.ifm -o /tmp/capsules/fintech_pricing.ifw
+
+# Start the zero-GPU HTTP Sidecar with structured JSONL audit logging
+./target/release/infimum-rt-serve --capsules-dir /tmp/capsules --bind 127.0.0.1:8080 --audit-log /tmp/audit.jsonl
+
+# Call from Python, Node.js, or curl
+curl -s http://127.0.0.1:8080/v1/execute/fintech_pricing \
+  -H 'Content-Type: application/json' \
+  -d '{"amount": 100.00, "discount_pct": 0.10, "tax_rate": 0.20, "currency": "EUR"}'
+```
+
+Or build the zero-`curl` container image: `docker build -f crates/infimum-rt/Dockerfile -t infimum-rt:local .`
+SDKs: [`sdk/python/`](sdk/python/) (`SidecarClient` + `NativeRuntime` ctypes FFI) and [`sdk/node/`](sdk/node/) (`@infimum/rt`).
+
+### 3. Verify and Compile a General Infimum File
 
 ```bash
 # Verify mathematical contracts via Z3 SMT solver
@@ -177,14 +225,14 @@ This builds three core binaries:
 ./target/release/infimum compile-wasm crates/infimum-lang/examples/payment_demo.ifm -o payment.ifw
 ```
 
-### 3. Run a Native Capsule
+### 4. Run a Native GPU Capsule
 
 ```bash
 # Run interactive showcase capsule in high-performance wgpu window
 ./target/release/infimum-web crates/infimum-lang/examples/showcase/color-lines/color_lines.ifw
 ```
 
-### 4. Connect to AI Agents via MCP
+### 5. Connect to AI Agents via MCP
 
 Add `infimum` to your Claude Desktop or Cursor configuration:
 

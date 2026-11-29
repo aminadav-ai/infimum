@@ -184,15 +184,17 @@ def evaluate_capsule(
             "--pubkey",
             str(pubkey_path),
         ]
+        sub_env = os.environ.copy()
         if secret_val:
-            cmd.extend(["--secret", secret_val])
+            sub_env["INFIMUM_BENCH_SECRET"] = secret_val
+            cmd.extend(["--secret-env", "INFIMUM_BENCH_SECRET"])
         req_domains = task.get("required_net_domains", [])
         for dom in req_domains:
             cmd.extend(["--allow-net", dom])
         if req_domains:
             cmd.append("--mock-net")
 
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15, env=sub_env)
         try:
             res = json.loads(proc.stdout)
         except json.JSONDecodeError:

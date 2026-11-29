@@ -1,0 +1,109 @@
+name: Release Binaries & Docker Image
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build-binaries:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact: infimum-linux-x86_64
+            ext: ""
+            lib: libinfimum_rt.so
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact: infimum-macos-arm64
+            ext: ""
+            lib: libinfimum_rt.dylib
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: infimum-windows-x86_64
+            ext: ".exe"
+            lib: infimum_rt.dll
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build release binaries (infimum, infimum-rt-exec, infimum-rt-serve, libinfimum_rt)
+        run: cargo build --release --target ${{ matrix.target }} -p infimum-lang -p infimum-rt
+
+      - name: Package release archive
+        shell: bash
+        run: |
+          mkdir -p dist/${{ matrix.artifact }}/include
+          cp target/${{ matrix.target }}/release/infimum${{ matrix.ext }} dist/${{ matrix.artifact }}/
+          cp target/${{ matrix.target }}/release/infimum-rt-exec${{ matrix.ext }} dist/${{ matrix.artifact }}/
+          cp target/${{ matrix.target }}/release/infimum-rt-serve${{ matrix.ext }} dist/${{ matrix.artifact }}/
+          cp target/${{ matrix.target }}/release/${{ matrix.lib }} dist/${{ matrix.artifact }}/
+          cp crates/infimum-rt/include/infimum_rt.h dist/${{ matrix.artifact }}/include/
+          cp LICENSE README.md dist/${{ matrix.artifact }}/
+          if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
+            7z a dist/${{ matrix.artifact }}.zip ./dist/${{ matrix.artifact }}/*
+          else
+            tar -czf dist/${{ matrix.artifact }}.tar.gz -C dist ${{ matrix.artifact }}
+          fi
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+
+  docker-sidecar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push infimum-rt-serve Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: crates/infimum-rt/Dockerfile
+          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/infimum-rt:latest
+            ghcr.io/${{ github.repository_owner }}/infimum-rt:${{ github.ref_name }}
+
+  publish-release:
+    needs: [build-binaries, docker-sidecar]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          generate_release_notes: true

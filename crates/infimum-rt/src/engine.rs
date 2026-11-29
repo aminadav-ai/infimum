@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Yehuda Aminadav
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Infimum-Commercial
 
-use crate::net::{safe_https_request, validate_outbound_url};
+use crate::audit::{AuditRecord, EgressAuditEvent};
+use crate::net::{parse_url_authority, safe_https_request, validate_outbound_url};
 use crate::policy::ExecutionPolicy;
-use crate::vault::zeroize_bytes;
+use crate::vault::{zeroize_bytes, SecretVault};
 use crate::RtError;
 use infimum_lang::passport_crypto::verify_passport_signature;
 use infimum_lang::store::SecurityPassport;
@@ -15,8 +16,10 @@ use wasmi::{Caller, Config, Engine, Linker, Module, ResourceLimiter, Store};
 /// Pre-verified, pre-parsed `.ifw` capsule ready for fast repeated sandboxed execution.
 pub struct CompiledCapsule {
     pub ifw_bytes: Vec<u8>,
+    pub capsule_blake3: String,
     pub passport: SecurityPassport,
     pub verified_signature: bool,
+    pub passport_signer_pubkey: Option<String>,
     pub wasm_engine: Engine,
     pub wasm_module: Module,
     pub passport_net_domains: BTreeSet<String>,
@@ -24,7 +27,7 @@ pub struct CompiledCapsule {
     pub secret_pipe_domains: BTreeSet<String>,
 }
 
-/// Deterministic execution result returned by `CapsuleEngine::execute_json`.
+/// Deterministic execution result returned by `CapsuleEngine::execute`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecuteResult {
     pub ok: bool,
@@ -34,27 +37,42 @@ pub struct ExecuteResult {
     pub elapsed_us: u64,
     pub http_requests_made: u32,
     pub passport_root_hash: String,
+    /// Structured JSON Audit Trail (SOC2 / ISO-27001 / FinTech compliance).
+    pub audit: AuditRecord,
     /// Diagnostic check for tests: confirms `secret_buf` was zeroized after execution.
     #[serde(skip)]
     pub secret_buffer_zeroized: bool,
 }
 
-/// Optional HTTP transport hook (defaults to hardened `net::safe_https_request`; tests may inject
-/// a deterministic mock transport while still running full SSRF + allowlist validation).
-pub type HttpTransportFn = dyn Fn(&str, &str, Option<&str>, Option<&str>) -> Result<Vec<u8>, RtError>;
+/// Optional HTTP transport hook receiving `(method, url, Option<(header_name, header_value)>, Option<body>)`
+/// (defaults to pure-Rust TLS `net::safe_https_request`; tests may inject a deterministic mock transport
+/// while still running full SSRF + allowlist validation).
+pub type HttpTransportFn =
+    dyn Fn(&str, &str, Option<(&str, &str)>, Option<&str>) -> Result<Vec<u8>, RtError>;
 
 struct RtLimiter {
     max_memory_bytes: usize,
+    peak_memory_bytes: usize,
 }
 
 impl ResourceLimiter for RtLimiter {
     fn memory_growing(
         &mut self,
-        _current: usize,
+        current: usize,
         desired: usize,
         _maximum: Option<usize>,
     ) -> Result<bool, wasmi::errors::MemoryError> {
-        Ok(desired <= self.max_memory_bytes)
+        if current > self.peak_memory_bytes {
+            self.peak_memory_bytes = current;
+        }
+        if desired <= self.max_memory_bytes {
+            if desired > self.peak_memory_bytes {
+                self.peak_memory_bytes = desired;
+            }
+            Ok(true)
+        } else {
+            Ok(false)
+        }
     }
 
     fn table_growing(
@@ -71,7 +89,7 @@ struct HostState<'a> {
     limiter: RtLimiter,
     effective_domains: BTreeSet<String>,
     /// Intersection of `passport.secret_pipes` domains and `effective_domains`.
-    /// `Authorization: Bearer <secret>` is attached ONLY for hosts in this set.
+    /// Secrets are attached ONLY for hosts in this set.
     secret_pipe_domains: BTreeSet<String>,
     /// Valid `[start, end)` byte range of `CapsuleIo.output_buf` for `Net.call` response writes.
     output_buf_range: (usize, usize),
@@ -79,16 +97,14 @@ struct HostState<'a> {
     http_requests_made: u32,
     http_timeout_ms: u64,
     max_http_response_bytes: usize,
-    secret_value: Option<String>,
+    secret_vault: SecretVault,
+    egress_events: Vec<EgressAuditEvent>,
     custom_http: Option<&'a HttpTransportFn>,
 }
 
 impl Drop for HostState<'_> {
     fn drop(&mut self) {
-        if let Some(ref mut s) = self.secret_value {
-            // SAFETY: writing 0x00 bytes leaves valid UTF-8 before String deallocation.
-            unsafe { zeroize_bytes(s.as_bytes_mut()) };
-        }
+        // SecretVault zeroizes all SecretEntry buffers automatically on drop.
     }
 }
 
@@ -154,6 +170,8 @@ impl CapsuleEngine {
 
         let passport_net_domains = extract_passport_net_domains(&verified.passport);
         let secret_pipe_domains = extract_secret_pipe_domains(&verified.passport);
+        let capsule_blake3 = blake3::hash(&ifw_bytes).to_hex().to_string();
+        let passport_signer_pubkey = verified.signature.as_ref().map(|s| s.public_key.clone());
 
         let mut cfg = Config::default();
         cfg.consume_fuel(true);
@@ -163,8 +181,10 @@ impl CapsuleEngine {
 
         Ok(CompiledCapsule {
             ifw_bytes,
+            capsule_blake3,
             passport: verified.passport,
             verified_signature: verified.signature_verified,
+            passport_signer_pubkey,
             wasm_engine,
             wasm_module,
             passport_net_domains,
@@ -172,27 +192,40 @@ impl CapsuleEngine {
         })
     }
 
-    /// Execute a loaded capsule with `input_json`, optional Zero-Trust `secret_value`,
+    /// Execute a loaded capsule with `input_json`, a multi-secret `SecretVault` (supporting
+    /// domain-scoped secrets and custom HTTP headers such as `X-API-Key` or `Authorization: Bearer`),
     /// and strict `ExecutionPolicy` enforcement (`fuel_limit`, `max_memory_bytes`, `zeroize`).
-    pub fn execute_json(
+    pub fn execute(
         capsule: &CompiledCapsule,
         input_json: &str,
-        secret_value: Option<&str>,
+        secret_vault: SecretVault,
         policy: &ExecutionPolicy,
     ) -> Result<ExecuteResult, RtError> {
-        Self::execute_json_with_http(capsule, input_json, secret_value, policy, None)
+        Self::execute_internal(capsule, input_json, secret_vault, policy, None)
     }
 
-    /// Execute a loaded capsule with an optional custom HTTP transport (used by deterministic tests
-    /// while still enforcing full `validate_outbound_url` + passport∩policy domain intersection).
-    pub fn execute_json_with_http(
+    /// Execute a loaded capsule with a multi-secret `SecretVault` and an optional custom HTTP
+    /// transport hook (used by deterministic tests while still enforcing full `validate_outbound_url`
+    /// + passport∩policy domain intersection).
+    pub fn execute_with_http(
         capsule: &CompiledCapsule,
         input_json: &str,
-        secret_value: Option<&str>,
+        secret_vault: SecretVault,
+        policy: &ExecutionPolicy,
+        custom_http: Option<&HttpTransportFn>,
+    ) -> Result<ExecuteResult, RtError> {
+        Self::execute_internal(capsule, input_json, secret_vault, policy, custom_http)
+    }
+
+    fn execute_internal(
+        capsule: &CompiledCapsule,
+        input_json: &str,
+        secret_vault: SecretVault,
         policy: &ExecutionPolicy,
         custom_http: Option<&HttpTransportFn>,
     ) -> Result<ExecuteResult, RtError> {
         let start = Instant::now();
+        let timestamp_unix_ms = AuditRecord::now_unix_ms();
 
         // Effective network allowlist = intersection(passport Net("..."), policy.allowed_net_domains)
         let effective_domains: BTreeSet<String> = capsule
@@ -206,9 +239,16 @@ impl CapsuleEngine {
             .cloned()
             .collect();
 
+        // Extract optional default secret bytes for the `secret_buf` ABI slot
+        let default_sec_bytes: Vec<u8> = secret_vault
+            .default_value_bytes()
+            .map(|b| b.to_vec())
+            .unwrap_or_default();
+
         let state = HostState {
             limiter: RtLimiter {
                 max_memory_bytes: policy.max_memory_bytes,
+                peak_memory_bytes: 0,
             },
             effective_domains,
             secret_pipe_domains,
@@ -217,7 +257,8 @@ impl CapsuleEngine {
             http_requests_made: 0,
             http_timeout_ms: policy.http_timeout_ms,
             max_http_response_bytes: policy.max_http_response_bytes,
-            secret_value: secret_value.map(str::to_string),
+            secret_vault,
+            egress_events: Vec::new(),
             custom_http,
         };
 
@@ -290,22 +331,25 @@ impl CapsuleEngine {
             });
         }
 
-        let sec_bytes = secret_value.map(str::as_bytes).unwrap_or(&[]);
-        if sec_bytes.len() > sec_cap {
+        let mut default_sec_bytes = default_sec_bytes;
+        if default_sec_bytes.len() > sec_cap {
+            let actual = default_sec_bytes.len();
+            zeroize_bytes(&mut default_sec_bytes);
             return Err(RtError::InputTooLarge {
-                actual: sec_bytes.len(),
+                actual,
                 capacity: sec_cap,
             });
         }
 
-        // Write input_json and optional Vault secret into linear memory
+        // Write input_json and optional Vault default secret into linear memory
         {
             let mem = memory.data_mut(&mut store);
             mem[in_off..in_off + in_bytes.len()].copy_from_slice(in_bytes);
-            if !sec_bytes.is_empty() {
-                mem[sec_off..sec_off + sec_bytes.len()].copy_from_slice(sec_bytes);
+            if !default_sec_bytes.is_empty() {
+                mem[sec_off..sec_off + default_sec_bytes.len()].copy_from_slice(&default_sec_bytes);
             }
         }
+        zeroize_bytes(&mut default_sec_bytes);
 
         // Invoke `cap_execute_i64(in_len)` (or fallback to `cap_execute`)
         let exec_res: Result<i64, wasmi::Error> =
@@ -343,33 +387,51 @@ impl CapsuleEngine {
         let fuel_consumed = policy.fuel_limit.saturating_sub(remaining_fuel);
         let elapsed_us = start.elapsed().as_micros() as u64;
         let http_requests_made = store.data().http_requests_made;
+        let final_mem_len = memory.data(&store).len();
+        let peak_memory_bytes = store.data().limiter.peak_memory_bytes.max(final_mem_len);
+        let egress_events = store.data().egress_events.clone();
 
-        if rc >= 0 {
+        let (ok, output_json, error_code) = if rc >= 0 {
             let out_len = (rc as usize).min(out_cap);
             let mem = memory.data(&store);
-            let output_json = String::from_utf8_lossy(&mem[out_off..out_off + out_len]).to_string();
-            Ok(ExecuteResult {
-                ok: true,
-                output_json,
-                error_code: None,
-                fuel_consumed,
-                elapsed_us,
-                http_requests_made,
-                passport_root_hash: capsule.passport.root_hash.clone(),
-                secret_buffer_zeroized,
-            })
+            let out = String::from_utf8_lossy(&mem[out_off..out_off + out_len]).to_string();
+            (true, out, None)
         } else {
-            Ok(ExecuteResult {
-                ok: false,
-                output_json: String::new(),
-                error_code: Some(rc.wrapping_neg()),
-                fuel_consumed,
-                elapsed_us,
-                http_requests_made,
-                passport_root_hash: capsule.passport.root_hash.clone(),
-                secret_buffer_zeroized,
-            })
-        }
+            (false, String::new(), Some(rc.wrapping_neg()))
+        };
+
+        let audit = AuditRecord {
+            timestamp_unix_ms,
+            capsule_blake3: capsule.capsule_blake3.clone(),
+            passport_root_hash: capsule.passport.root_hash.clone(),
+            passport_signer_pubkey: capsule.passport_signer_pubkey.clone(),
+            passport_verified: capsule.verified_signature,
+            z3_obligations_proved: capsule.passport.z3_obligations_proved as u64,
+            fuel_budget: policy.fuel_limit,
+            fuel_consumed,
+            memory_limit_bytes: policy.max_memory_bytes,
+            peak_memory_bytes,
+            duration_us: elapsed_us,
+            egress_events,
+            status: if ok {
+                "ok".to_string()
+            } else {
+                "capsule_error".to_string()
+            },
+            error: error_code.map(|c| format!("capsule returned error_code={c}")),
+        };
+
+        Ok(ExecuteResult {
+            ok,
+            output_json,
+            error_code,
+            fuel_consumed,
+            elapsed_us,
+            http_requests_made,
+            passport_root_hash: capsule.passport.root_hash.clone(),
+            audit,
+            secret_buffer_zeroized,
+        })
     }
 }
 
@@ -414,6 +476,16 @@ fn handle_host_call(
     };
     let (mem_bytes, host) = mem.data_and_store_mut(caller);
     if host.http_requests_made >= host.max_http_requests {
+        host.egress_events.push(EgressAuditEvent {
+            domain: "<budget-exceeded>".to_string(),
+            method: "GET".to_string(),
+            allowed: false,
+            secret_injected: false,
+            header_name: None,
+            status_code: None,
+            response_bytes: 0,
+            reason: Some("max_http_requests budget exceeded".to_string()),
+        });
         return -2;
     }
     let url_off = usize::try_from(a0).unwrap_or(usize::MAX);
@@ -437,45 +509,81 @@ fn handle_host_call(
 
     // Always enforce SSRF + allowlist validation
     let resolve_dns = host.custom_http.is_none();
-    let Ok((host_lc, _port, _pinned_ip)) =
-        validate_outbound_url(url, &host.effective_domains, resolve_dns)
-    else {
-        return -1;
+    let host_lc = match validate_outbound_url(url, &host.effective_domains, resolve_dns) {
+        Ok((h, _port, _pinned_ip)) => h,
+        Err(err) => {
+            let audit_domain = parse_url_authority(url)
+                .map(|(_, h, _)| h.to_ascii_lowercase())
+                .unwrap_or_else(|| "<invalid>".to_string());
+            host.egress_events.push(EgressAuditEvent {
+                domain: audit_domain,
+                method: "GET".to_string(),
+                allowed: false,
+                secret_injected: false,
+                header_name: None,
+                status_code: None,
+                response_bytes: 0,
+                reason: Some(err.to_string()),
+            });
+            return -1;
+        }
     };
 
-    // Zero-Trust domain pinning: attach Authorization: Bearer ONLY if `host_lc` is explicitly
+    // Zero-Trust domain pinning: attach secret header ONLY if `host_lc` is explicitly
     // authorized in `passport.secret_pipes` (`reveal("<domain>", secret)`), never to sibling domains!
-    let mut auth_header = if host.secret_pipe_domains.contains(&host_lc) {
-        host.secret_value
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .map(|s| format!("Bearer {s}"))
+    // Supports domain-named secrets & custom headers (e.g. `X-API-Key`, `Authorization: Bearer`).
+    let mut secret_header: Option<(String, String)> = if host.secret_pipe_domains.contains(&host_lc)
+    {
+        host.secret_vault
+            .resolve_for_domain(&host_lc)
+            .map(|entry| (entry.header_name.clone(), entry.formatted_header_value()))
     } else {
         None
     };
 
-    let resp_res = if let Some(custom) = host.custom_http {
-        custom("GET", url, auth_header.as_deref(), None)
+    let secret_injected = secret_header.is_some();
+    let injected_header_name = secret_header.as_ref().map(|(k, _)| k.clone());
+
+    let resp_res: Result<(Vec<u8>, Option<u16>), RtError> = if let Some(custom) = host.custom_http {
+        let hdr_ref = secret_header
+            .as_ref()
+            .map(|(k, v)| (k.as_str(), v.as_str()));
+        custom("GET", url, hdr_ref, None).map(|b| (b, Some(200)))
     } else {
+        let hdr_ref = secret_header
+            .as_ref()
+            .map(|(k, v)| (k.as_str(), v.as_str()));
         safe_https_request(
             "GET",
             url,
-            auth_header.as_deref(),
+            hdr_ref,
             None,
             &host.effective_domains,
             host.http_timeout_ms,
             host.max_http_response_bytes,
         )
+        .map(|r| (r.body, Some(r.status_code)))
     };
-    if let Some(ref mut h) = auth_header {
-        // SAFETY: writing 0x00 bytes leaves valid UTF-8 before drop.
-        unsafe { zeroize_bytes(h.as_bytes_mut()) };
+
+    if let Some((_, ref mut v)) = secret_header {
+        // SAFETY: writing 0x00 bytes leaves valid UTF-8 before String deallocation.
+        unsafe { zeroize_bytes(v.as_bytes_mut()) };
     }
 
     host.http_requests_made += 1;
 
     match resp_res {
-        Ok(resp_bytes) => {
+        Ok((resp_bytes, status_code)) => {
+            host.egress_events.push(EgressAuditEvent {
+                domain: host_lc,
+                method: "GET".to_string(),
+                allowed: true,
+                secret_injected,
+                header_name: injected_header_name,
+                status_code,
+                response_bytes: resp_bytes.len(),
+                reason: None,
+            });
             if dst_off == 0 {
                 // Discard mode: do not write into linear memory byte 0 (System ABI)
                 0
@@ -486,6 +594,18 @@ fn handle_host_call(
                 n as i64
             }
         }
-        Err(_) => -1,
+        Err(err) => {
+            host.egress_events.push(EgressAuditEvent {
+                domain: host_lc,
+                method: "GET".to_string(),
+                allowed: true,
+                secret_injected,
+                header_name: injected_header_name,
+                status_code: None,
+                response_bytes: 0,
+                reason: Some(err.to_string()),
+            });
+            -1
+        }
     }
 }
