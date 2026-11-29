@@ -2,7 +2,9 @@
 
 **Formally Verified WebAssembly Capsules for Safe AI Agents, FinTech & Zero-Trust Business Rules**
 
-[![License](https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue.svg)](#license)
+[![Infimum CI](https://github.com/aminadav-ai/infimum/actions/workflows/ci.yml/badge.svg)](https://github.com/aminadav-ai/infimum/actions/workflows/ci.yml)
+[![License: AGPL-3.0 / Commercial](https://img.shields.io/badge/License-AGPL--3.0%20%7C%20Commercial-blue.svg)](LICENSE)
+[![Compiler Output: Apache-2.0](https://img.shields.io/badge/Output%20License-Apache--2.0-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20WebGL2%20(Wasm)-brightgreen.svg)](https://infimum-lang.org)
 [![Website](https://img.shields.io/badge/live%20demos-infimum--lang.org-indigo.svg)](https://infimum-lang.org)
 [![Z3](https://img.shields.io/badge/verification-Z3%20SMT%20Solver-purple.svg)](#core-architecture)
@@ -236,8 +238,10 @@ infimum/
 
 ---
 
-## License
+## Licensing
 
-Dual-licensed under **[Apache License, Version 2.0](LICENSE-APACHE)** or **[MIT License](LICENSE-MIT)** at your option.
+- **Core Platform & Runtime (Open Source):** Licensed under the **GNU AGPL-3.0** (see [`LICENSE`](LICENSE)).
+- **Compiler Output & Stdlib Exception:** Your code and compiled `.ifw` / `.wasm` capsules are **100% yours**. The standard library (`std/`), runtime UI widgets, and compiler-generated glue code are licensed under **Apache-2.0** with explicit license exceptions guaranteeing that your proprietary applications are never tainted by AGPL copyleft.
+- **Commercial Licensing:** Closed-source enterprise distributions, private SaaS embedding, and OEM agreements are available via **Infimum Commercial License**. Inquiries: [**infimum-lang.org/licensing/**](https://infimum-lang.org/licensing/) or **`licensing@infimum-lang.org`**.
 
 Copyright © 2026 **Yehuda Aminadav** (`aminadav@infimum-lang.org`).

@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+#[cfg(unix)]
+use std::time::Duration;
+use std::time::Instant;
 
 pub static ASYNC_GEMINI_PID: AtomicU32 = AtomicU32::new(0);
 pub static ASYNC_CMD_PID: AtomicU32 = AtomicU32::new(0);
@@ -298,9 +300,7 @@ pub fn encode_timeline_words(snap: &TimelineSnapshot, max_words: usize) -> Vec<i
     out
 }
 
-#[cfg(unix)]
 pub const SIGTERM_NUM: i32 = 15;
-#[cfg(unix)]
 pub const SIGKILL_NUM: i32 = 9;
 
 /// Send a POSIX signal to a dedicated process group (`-pgid`) via `kill(2)`.
@@ -318,6 +318,17 @@ pub fn signal_process_group(pgid: u32, sig: i32) {
     }
 }
 
+/// Terminate a process tree on non-Unix hosts (Windows) via `taskkill`.
+#[cfg(not(unix))]
+pub fn signal_process_group(pgid: u32, _sig: i32) {
+    if pgid <= 1 {
+        return;
+    }
+    let _ = Command::new("taskkill")
+        .args(["/PID", &pgid.to_string(), "/T", "/F"])
+        .output();
+}
+
 /// Send a POSIX signal to a single process (`pid > 1`) via `kill(2)`.
 #[cfg(unix)]
 pub fn signal_pid(pid: u32, sig: i32) {
@@ -330,6 +341,17 @@ pub fn signal_pid(pid: u32, sig: i32) {
     unsafe {
         let _ = kill(pid as i32, sig);
     }
+}
+
+/// Terminate a single process on non-Unix hosts (Windows) via `taskkill`.
+#[cfg(not(unix))]
+pub fn signal_pid(pid: u32, _sig: i32) {
+    if pid <= 1 {
+        return;
+    }
+    let _ = Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/F"])
+        .output();
 }
 
 /// Kill the currently running shell command process group without cancelling the agent loop.
@@ -352,7 +374,7 @@ pub fn kill_active_shell_command() -> bool {
     }
     #[cfg(not(unix))]
     {
-        let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+        signal_process_group(pid, SIGKILL_NUM);
     }
     true
 }

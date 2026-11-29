@@ -2684,7 +2684,7 @@ pub(crate) fn find_z3_binary() -> Result<PathBuf, InfimumDiagnostic> {
 
 pub(crate) fn run_z3(z3_bin: &PathBuf, script: &str) -> Result<String, InfimumDiagnostic> {
     let mut child = Command::new(z3_bin)
-        .args(["-smt2", "-in", "-t:3000", "-T:60"])
+        .args(["-smt2", "-in", "-t:8000", "-T:60"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
