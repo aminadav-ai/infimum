@@ -4,7 +4,7 @@
 # Run:
 #   docker run --rm -p 8080:8080 -v $(pwd)/capsules:/capsules:ro infimum-rt-serve:latest
 
-FROM rust:1.85-bookworm AS builder
+FROM rust:1-bookworm AS builder
 WORKDIR /src
 COPY . .
 RUN cargo build --release -p infimum-rt --bin infimum-rt-serve --bin infimum-rt-exec

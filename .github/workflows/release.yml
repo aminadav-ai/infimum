@@ -74,7 +74,8 @@ jobs:
       - name: Build release binaries (macOS / Windows)
         if: "!matrix.is_linux_musl"
         run: |
-          cargo build --release --target ${{ matrix.target }} -p infimum-lang --bin infimum -p infimum-rt
+          cargo build --release --target ${{ matrix.target }} -p infimum-lang --bin infimum
+          cargo build --release --target ${{ matrix.target }} -p infimum-rt
 
       - name: Package CLI & Runtime (Unix)
         if: "!matrix.is_windows"
@@ -92,7 +93,7 @@ jobs:
             cp "target/${{ matrix.target }}/release/${{ matrix.lib_name }}" "$STAGE/lib/"
           fi
           cp crates/infimum-rt/include/infimum_rt.h "$STAGE/include/"
-          cp LICENSE-APACHE LICENSE-MIT README.md "$STAGE/"
+          cp LICENSE README.md "$STAGE/"
           tar -czf "dist/${{ matrix.archive }}" -C dist "infimum-${{ matrix.label }}"
 
       - name: Package CLI & Runtime (Windows)
@@ -106,7 +107,7 @@ jobs:
           Copy-Item "target\${{ matrix.target }}\release\infimum-rt-serve.exe" "$Stage\bin\"
           Copy-Item "target\${{ matrix.target }}\release\${{ matrix.lib_name }}" "$Stage\lib\"
           Copy-Item "crates\infimum-rt\include\infimum_rt.h" "$Stage\include\"
-          Copy-Item "LICENSE-APACHE","LICENSE-MIT","README.md" "$Stage\"
+          Copy-Item "LICENSE","README.md" "$Stage\"
           Compress-Archive -Path "$Stage" -DestinationPath "dist\${{ matrix.archive }}" -Force
 
       - name: Upload CLI & Runtime artifact
@@ -153,7 +154,9 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Build Infimum Code desktop binaries
-        run: cargo build --release -p infimum-lang --bin infimum -p infimum-web -p infimum-agentd
+        run: |
+          cargo build --release -p infimum-lang --bin infimum
+          cargo build --release -p infimum-web -p infimum-agentd
 
       - name: Package Desktop IDE (Linux .tar.gz + .deb)
         if: matrix.is_linux
@@ -171,7 +174,7 @@ jobs:
           cp apps/infimum-code/capsule/infimum_code.ifw apps/infimum-code/capsule/system_prompt.md "$STAGE/capsule/"
           [ -f apps/infimum-code/capsule/icon.png ] && cp apps/infimum-code/capsule/icon.png "$STAGE/capsule/" || true
           cp apps/infimum-code/cores/*.ifw "$STAGE/cores/" 2>/dev/null || true
-          cp LICENSE-APACHE LICENSE-MIT README.md "$STAGE/"
+          cp LICENSE README.md "$STAGE/"
           tar -czf dist/infimum-code-linux-x86_64.tar.gz -C dist infimum-code-linux-x86_64
 
           # Build native Ubuntu/Debian .deb package
@@ -221,7 +224,7 @@ jobs:
           cp apps/infimum-code/capsule/infimum_code.ifw apps/infimum-code/capsule/system_prompt.md "$STAGE/capsule/"
           [ -f apps/infimum-code/capsule/icon.png ] && cp apps/infimum-code/capsule/icon.png "$STAGE/capsule/" || true
           cp apps/infimum-code/cores/*.ifw "$STAGE/cores/" 2>/dev/null || true
-          cp LICENSE-APACHE LICENSE-MIT README.md "$STAGE/"
+          cp LICENSE README.md "$STAGE/"
           tar -czf dist/infimum-code-macos-arm64.tar.gz -C dist infimum-code-macos-arm64
 
       - name: Package Desktop IDE (Windows .zip)
@@ -235,7 +238,7 @@ jobs:
           Copy-Item "apps\infimum-code\capsule\infimum_code.ifw","apps\infimum-code\capsule\system_prompt.md" "$Stage\capsule\"
           if (Test-Path "apps\infimum-code\capsule\icon.png") { Copy-Item "apps\infimum-code\capsule\icon.png" "$Stage\capsule\" }
           if (Test-Path "apps\infimum-code\cores\*.ifw") { Copy-Item "apps\infimum-code\cores\*.ifw" "$Stage\cores\" }
-          Copy-Item "LICENSE-APACHE","LICENSE-MIT","README.md" "$Stage\"
+          Copy-Item "LICENSE","README.md" "$Stage\"
           Compress-Archive -Path "$Stage" -DestinationPath "dist\infimum-code-windows-x86_64.zip" -Force
 
       - name: Upload Desktop IDE artifacts
@@ -269,7 +272,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: Dockerfile.infimum-rt
+          file: crates/infimum-rt/Dockerfile
           push: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/infimum-rt:${{ github.ref_name }}
