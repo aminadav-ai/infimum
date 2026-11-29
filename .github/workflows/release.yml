@@ -1,109 +1,321 @@
-name: Release Binaries & Docker Image
+name: Release Infimum CLI, Runtime & Desktop IDE
 
 on:
   push:
     tags:
-      - "v*"
+      - 'v*'
   workflow_dispatch:
 
 permissions:
   contents: write
   packages: write
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  build-binaries:
+  # ---------------------------------------------------------------------------
+  # 1. Cross-platform CLI (infimum) + Headless B2B Runtime (infimum-rt)
+  #    Linux uses static musl binaries (zero glibc version coupling) + glibc .so
+  # ---------------------------------------------------------------------------
+  build-cli-and-runtime:
+    name: Build CLI & Runtime (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            artifact: infimum-linux-x86_64
-            ext: ""
-            lib: libinfimum_rt.so
-          - os: macos-latest
+          - label: linux-x86_64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            archive: infimum-linux-x86_64.tar.gz
+            lib_name: libinfimum_rt.so
+            is_linux_musl: true
+            is_windows: false
+          - label: macos-arm64
+            os: macos-latest
             target: aarch64-apple-darwin
-            artifact: infimum-macos-arm64
-            ext: ""
-            lib: libinfimum_rt.dylib
-          - os: windows-latest
+            archive: infimum-macos-arm64.tar.gz
+            lib_name: libinfimum_rt.dylib
+            is_linux_musl: false
+            is_windows: false
+          - label: windows-x86_64
+            os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact: infimum-windows-x86_64
-            ext: ".exe"
-            lib: infimum_rt.dll
-    runs-on: ${{ matrix.os }}
+            archive: infimum-windows-x86_64.zip
+            lib_name: infimum_rt.dll
+            is_linux_musl: false
+            is_windows: true
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
+      - name: Install musl-tools (Linux static binaries)
+        if: matrix.is_linux_musl
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends --fix-missing musl-tools
+
+      - name: Install Rust toolchain & target
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
 
-      - name: Build release binaries (infimum, infimum-rt-exec, infimum-rt-serve, libinfimum_rt)
-        run: cargo build --release --target ${{ matrix.target }} -p infimum-lang -p infimum-rt
+      - name: Build release binaries (Linux static musl + glibc shared lib)
+        if: matrix.is_linux_musl
+        run: |
+          cargo build --release --target x86_64-unknown-linux-musl -p infimum-lang --bin infimum
+          cargo build --release --target x86_64-unknown-linux-musl -p infimum-rt --bins
+          cargo build --release -p infimum-rt --lib
+          file target/x86_64-unknown-linux-musl/release/infimum
+          file target/x86_64-unknown-linux-musl/release/infimum-rt-serve
 
-      - name: Package release archive
+      - name: Build release binaries (macOS / Windows)
+        if: "!matrix.is_linux_musl"
+        run: |
+          cargo build --release --target ${{ matrix.target }} -p infimum-lang --bin infimum -p infimum-rt
+
+      - name: Package CLI & Runtime (Unix)
+        if: "!matrix.is_windows"
         shell: bash
         run: |
-          mkdir -p dist/${{ matrix.artifact }}/include
-          cp target/${{ matrix.target }}/release/infimum${{ matrix.ext }} dist/${{ matrix.artifact }}/
-          cp target/${{ matrix.target }}/release/infimum-rt-exec${{ matrix.ext }} dist/${{ matrix.artifact }}/
-          cp target/${{ matrix.target }}/release/infimum-rt-serve${{ matrix.ext }} dist/${{ matrix.artifact }}/
-          cp target/${{ matrix.target }}/release/${{ matrix.lib }} dist/${{ matrix.artifact }}/
-          cp crates/infimum-rt/include/infimum_rt.h dist/${{ matrix.artifact }}/include/
-          cp LICENSE README.md dist/${{ matrix.artifact }}/
-          if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
-            7z a dist/${{ matrix.artifact }}.zip ./dist/${{ matrix.artifact }}/*
+          set -euo pipefail
+          STAGE="dist/infimum-${{ matrix.label }}"
+          mkdir -p "$STAGE/bin" "$STAGE/lib" "$STAGE/include"
+          cp "target/${{ matrix.target }}/release/infimum" "$STAGE/bin/"
+          cp "target/${{ matrix.target }}/release/infimum-rt-exec" "$STAGE/bin/"
+          cp "target/${{ matrix.target }}/release/infimum-rt-serve" "$STAGE/bin/"
+          if [ "${{ matrix.is_linux_musl }}" = "true" ]; then
+            cp "target/release/${{ matrix.lib_name }}" "$STAGE/lib/"
           else
-            tar -czf dist/${{ matrix.artifact }}.tar.gz -C dist ${{ matrix.artifact }}
+            cp "target/${{ matrix.target }}/release/${{ matrix.lib_name }}" "$STAGE/lib/"
           fi
+          cp crates/infimum-rt/include/infimum_rt.h "$STAGE/include/"
+          cp LICENSE-APACHE LICENSE-MIT README.md "$STAGE/"
+          tar -czf "dist/${{ matrix.archive }}" -C dist "infimum-${{ matrix.label }}"
 
-      - name: Upload build artifact
+      - name: Package CLI & Runtime (Windows)
+        if: matrix.is_windows
+        shell: pwsh
+        run: |
+          $Stage = "dist\infimum-${{ matrix.label }}"
+          New-Item -ItemType Directory -Force -Path "$Stage\bin","$Stage\lib","$Stage\include" | Out-Null
+          Copy-Item "target\${{ matrix.target }}\release\infimum.exe" "$Stage\bin\"
+          Copy-Item "target\${{ matrix.target }}\release\infimum-rt-exec.exe" "$Stage\bin\"
+          Copy-Item "target\${{ matrix.target }}\release\infimum-rt-serve.exe" "$Stage\bin\"
+          Copy-Item "target\${{ matrix.target }}\release\${{ matrix.lib_name }}" "$Stage\lib\"
+          Copy-Item "crates\infimum-rt\include\infimum_rt.h" "$Stage\include\"
+          Copy-Item "LICENSE-APACHE","LICENSE-MIT","README.md" "$Stage\"
+          Compress-Archive -Path "$Stage" -DestinationPath "dist\${{ matrix.archive }}" -Force
+
+      - name: Upload CLI & Runtime artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: |
-            dist/*.tar.gz
-            dist/*.zip
+          name: cli-${{ matrix.label }}
+          path: dist/${{ matrix.archive }}
 
+  # ---------------------------------------------------------------------------
+  # 2. Cross-platform Infimum Code Desktop IDE (.deb + .tar.gz + .zip)
+  # ---------------------------------------------------------------------------
+  build-desktop-ide:
+    name: Build Infimum Code Desktop IDE (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x86_64
+            os: ubuntu-24.04
+            is_linux: true
+            is_windows: false
+          - label: macos-arm64
+            os: macos-latest
+            is_linux: false
+            is_windows: false
+          - label: windows-x86_64
+            os: windows-latest
+            is_linux: false
+            is_windows: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux graphics & packaging dependencies
+        if: matrix.is_linux
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends --fix-missing \
+            libxkbcommon-dev libwayland-dev libvulkan-dev libasound2-dev libgtk-3-dev dpkg-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Infimum Code desktop binaries
+        run: cargo build --release -p infimum-lang --bin infimum -p infimum-web -p infimum-agentd
+
+      - name: Package Desktop IDE (Linux .tar.gz + .deb)
+        if: matrix.is_linux
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME#v}"
+          if [[ ! "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then VER="0.1.0"; fi
+
+          STAGE="dist/infimum-code-linux-x86_64"
+          mkdir -p "$STAGE/bin" "$STAGE/capsule" "$STAGE/cores"
+          cp target/release/infimum target/release/infimum-web target/release/infimum-agentd "$STAGE/bin/"
+          cp apps/infimum-code/bin/infimum-code "$STAGE/bin/infimum-code"
+          chmod +x "$STAGE/bin/infimum-code" "$STAGE/bin/infimum" "$STAGE/bin/infimum-web" "$STAGE/bin/infimum-agentd"
+          cp apps/infimum-code/capsule/infimum_code.ifw apps/infimum-code/capsule/system_prompt.md "$STAGE/capsule/"
+          [ -f apps/infimum-code/capsule/icon.png ] && cp apps/infimum-code/capsule/icon.png "$STAGE/capsule/" || true
+          cp apps/infimum-code/cores/*.ifw "$STAGE/cores/" 2>/dev/null || true
+          cp LICENSE-APACHE LICENSE-MIT README.md "$STAGE/"
+          tar -czf dist/infimum-code-linux-x86_64.tar.gz -C dist infimum-code-linux-x86_64
+
+          # Build native Ubuntu/Debian .deb package
+          DEB="dist/deb-root"
+          mkdir -p "$DEB/DEBIAN" "$DEB/opt/infimum-code" "$DEB/usr/bin" "$DEB/usr/share/applications" "$DEB/usr/share/icons/hicolor/256x256/apps"
+          cp -a "$STAGE"/* "$DEB/opt/infimum-code/"
+          ln -sf /opt/infimum-code/bin/infimum-code "$DEB/usr/bin/infimum-code"
+          ln -sf /opt/infimum-code/bin/infimum "$DEB/usr/bin/infimum"
+          if [ -f apps/infimum-code/capsule/icon.png ]; then
+            cp apps/infimum-code/capsule/icon.png "$DEB/usr/share/icons/hicolor/256x256/apps/infimum-code.png"
+          fi
+          cat > "$DEB/usr/share/applications/infimum-code.desktop" <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Infimum Code
+          Comment=Z3-Verified Native AI IDE built on Infimum Lang
+          Exec=/usr/bin/infimum-code %F
+          Icon=infimum-code
+          Terminal=false
+          Categories=Development;IDE;
+          StartupNotify=true
+          StartupWMClass=infimum-code
+          EOF
+          cat > "$DEB/DEBIAN/control" <<EOF
+          Package: infimum-code
+          Version: ${VER}
+          Section: devel
+          Priority: optional
+          Architecture: amd64
+          Depends: libc6, libxkbcommon0, libvulkan1 | libgl1, libasound2t64 | libasound2, z3
+          Maintainer: Yehuda Aminadav <licensing@infimum-lang.org>
+          Homepage: https://infimum-lang.org
+          Description: Infimum Code — Z3-verified native AI IDE & Infimum Lang compiler
+          EOF
+          dpkg-deb --build --root-owner-group "$DEB" dist/infimum-code-linux-x86_64.deb
+
+      - name: Package Desktop IDE (macOS .tar.gz)
+        if: "!matrix.is_linux && !matrix.is_windows"
+        shell: bash
+        run: |
+          set -euo pipefail
+          STAGE="dist/infimum-code-macos-arm64"
+          mkdir -p "$STAGE/bin" "$STAGE/capsule" "$STAGE/cores"
+          cp target/release/infimum target/release/infimum-web target/release/infimum-agentd "$STAGE/bin/"
+          cp apps/infimum-code/bin/infimum-code "$STAGE/bin/infimum-code"
+          chmod +x "$STAGE/bin/infimum-code" "$STAGE/bin/infimum" "$STAGE/bin/infimum-web" "$STAGE/bin/infimum-agentd"
+          cp apps/infimum-code/capsule/infimum_code.ifw apps/infimum-code/capsule/system_prompt.md "$STAGE/capsule/"
+          [ -f apps/infimum-code/capsule/icon.png ] && cp apps/infimum-code/capsule/icon.png "$STAGE/capsule/" || true
+          cp apps/infimum-code/cores/*.ifw "$STAGE/cores/" 2>/dev/null || true
+          cp LICENSE-APACHE LICENSE-MIT README.md "$STAGE/"
+          tar -czf dist/infimum-code-macos-arm64.tar.gz -C dist infimum-code-macos-arm64
+
+      - name: Package Desktop IDE (Windows .zip)
+        if: matrix.is_windows
+        shell: pwsh
+        run: |
+          $Stage = "dist\infimum-code-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path "$Stage\bin","$Stage\capsule","$Stage\cores" | Out-Null
+          Copy-Item "target\release\infimum.exe","target\release\infimum-web.exe","target\release\infimum-agentd.exe" "$Stage\bin\"
+          Copy-Item "apps\infimum-code\bin\infimum-code.ps1","apps\infimum-code\bin\infimum-code.cmd" "$Stage\bin\"
+          Copy-Item "apps\infimum-code\capsule\infimum_code.ifw","apps\infimum-code\capsule\system_prompt.md" "$Stage\capsule\"
+          if (Test-Path "apps\infimum-code\capsule\icon.png") { Copy-Item "apps\infimum-code\capsule\icon.png" "$Stage\capsule\" }
+          if (Test-Path "apps\infimum-code\cores\*.ifw") { Copy-Item "apps\infimum-code\cores\*.ifw" "$Stage\cores\" }
+          Copy-Item "LICENSE-APACHE","LICENSE-MIT","README.md" "$Stage\"
+          Compress-Archive -Path "$Stage" -DestinationPath "dist\infimum-code-windows-x86_64.zip" -Force
+
+      - name: Upload Desktop IDE artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ide-${{ matrix.label }}
+          path: |
+            dist/infimum-code-*.tar.gz
+            dist/infimum-code-*.deb
+            dist/infimum-code-*.zip
+
+  # ---------------------------------------------------------------------------
+  # 3. Distroless B2B Sidecar Docker Image (ghcr.io)
+  # ---------------------------------------------------------------------------
   docker-sidecar:
+    name: Publish ghcr.io/aminadav-ai/infimum-rt
     runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/v')
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Log in to GitHub Container Registry
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build & push infimum-rt-serve Docker image
+      - name: Build and push distroless infimum-rt sidecar
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: crates/infimum-rt/Dockerfile
-          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          file: Dockerfile.infimum-rt
+          push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/infimum-rt:latest
             ghcr.io/${{ github.repository_owner }}/infimum-rt:${{ github.ref_name }}
+            ghcr.io/${{ github.repository_owner }}/infimum-rt:latest
 
+  # ---------------------------------------------------------------------------
+  # 4. Generate SHA256SUMS.txt & Publish GitHub Release
+  # ---------------------------------------------------------------------------
   publish-release:
-    needs: [build-binaries, docker-sidecar]
+    name: Publish GitHub Release & SHA256SUMS
+    needs: [build-cli-and-runtime, build-desktop-ide]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
-      - name: Download all artifacts
+      - name: Download all release artifacts
         uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          path: release-files
+          merge-multiple: true
+
+      - name: Compute SHA256SUMS.txt
+        working-directory: release-files
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/**/*
           generate_release_notes: true
+          files: release-files/*
+          body: |
+            ## Infimum ${{ github.ref_name }}
+
+            ### Quick Install (CLI + Headless B2B Runtime)
+            - **Linux / macOS:** `curl -fsSL https://infimum-lang.org/install.sh | sh`
+            - **Windows (PowerShell):** `irm https://infimum-lang.org/install.ps1 | iex`
+            - **Docker Sidecar:** `docker pull ghcr.io/aminadav-ai/infimum-rt:${{ github.ref_name }}`
+
+            ### Included Artifacts
+            - **CLI & Runtime (`infimum`, `infimum-rt-exec`, `infimum-rt-serve`, C ABI `libinfimum_rt` + `infimum_rt.h`):**
+              - Linux x86_64 (static musl binaries — zero glibc dependency)
+              - macOS Apple Silicon (arm64)
+              - Windows x86_64
+            - **Infimum Code Desktop IDE (`infimum-web` Cranelift JIT + `infimum-agentd` + `infimum_code.ifw`):**
+              - Ubuntu/Debian `.deb` package + Portable Linux `.tar.gz`
+              - macOS Apple Silicon `.tar.gz`
+              - Windows x86_64 `.zip`
+            - **`SHA256SUMS.txt`** for cryptographic verification of every artifact.

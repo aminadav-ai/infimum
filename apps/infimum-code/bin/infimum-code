@@ -8,6 +8,8 @@ MONOREPO_ROOT="$(cd "$STUDIO_ROOT/../.." 2>/dev/null && pwd || true)"
 
 if [[ -n "${INFIMUM_AGENTD_BIN:-}" ]]; then
   AGENTD_BIN="$INFIMUM_AGENTD_BIN"
+elif [[ -x "$SCRIPT_DIR/infimum-agentd" ]]; then
+  AGENTD_BIN="$SCRIPT_DIR/infimum-agentd"
 elif [[ -n "$MONOREPO_ROOT" && -x "$MONOREPO_ROOT/target/release/infimum-agentd" ]]; then
   AGENTD_BIN="$MONOREPO_ROOT/target/release/infimum-agentd"
 else
@@ -16,6 +18,8 @@ fi
 
 if [[ -n "${INFIMUM_WEB_BIN:-}" ]]; then
   BROWSER_BIN="$INFIMUM_WEB_BIN"
+elif [[ -x "$SCRIPT_DIR/infimum-web" ]]; then
+  BROWSER_BIN="$SCRIPT_DIR/infimum-web"
 elif [[ -n "$MONOREPO_ROOT" && -x "$MONOREPO_ROOT/target/release/infimum-web" ]]; then
   BROWSER_BIN="$MONOREPO_ROOT/target/release/infimum-web"
 elif command -v infimum-web >/dev/null 2>&1; then
@@ -25,6 +29,7 @@ elif [[ -x "$HOME/.local/bin/infimum-web" ]]; then
 else
   BROWSER_BIN="infimum-web"
 fi
+export PATH="$SCRIPT_DIR:$PATH"
 CAPSULE_PATH="${INFIMUM_CODE_CAPSULE:-$STUDIO_ROOT/capsule/infimum_code.ifw}"
 
 if [[ ! -x "$AGENTD_BIN" ]]; then

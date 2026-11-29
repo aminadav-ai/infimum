@@ -144,7 +144,24 @@ All demonstrations below are written in Infimum Lang (`.ifm`), formally verified
 
 ---
 
-## Quick Start (Build from Source)
+## Quick Start
+
+### Prebuilt Binaries & Desktop IDE
+
+```bash
+# Linux (static musl) & macOS (arm64) — installs infimum, infimum-rt-exec, infimum-rt-serve, and C ABI
+curl -fsSL https://infimum-lang.org/install.sh | sh
+
+# Windows (PowerShell)
+irm https://infimum-lang.org/install.ps1 | iex
+
+# Distroless B2B HTTP/JSONL sidecar container
+docker pull ghcr.io/aminadav-ai/infimum-rt:latest
+```
+
+Download the native **Infimum Code Desktop IDE** (`.deb`, `.tar.gz`, `.zip`) and `SHA256SUMS.txt` from **[infimum-lang.org/download](https://infimum-lang.org/download/)** or [GitHub Releases](https://github.com/aminadav-ai/infimum/releases).
+
+### Build from Source
 
 ### Prerequisites
 - **Rust** (stable toolchain, 1.80+)
