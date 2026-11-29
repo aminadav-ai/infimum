@@ -114,6 +114,30 @@ fn f() -[Mem]-> i64 { Bad.cells[0] }
     }
 
     #[test]
+    fn gpu_layout_overwriting_reserved_sys_mem_regions_is_rejected() {
+        for (offset, expected_region) in [
+            (64, "SYS_CLIP_RECTS_WORD"),
+            (128, "SYS_FORMA_MAILBOX_WORD"),
+            (192, "SYS_INPUT_BASE_WORD"),
+            (256, "SYS_FONT_METRICS"),
+            (4096, "SYS_SCRATCH_BASE_WORD"),
+            (49152, "SYS_CLIPBOARD_BASE_WORD"),
+            (65536, "SYS_GPU_PRIMS_BASE_WORD"),
+        ] {
+            let src = format!(
+                "const GPU_CMD_BYTE_OFFSET: i64 = 262144;\nlayout Bad at {offset} {{\n  buf: words[8],\n}}\nfn f() -[Mem]-> i64 {{ Bad.buf[0] }}\n"
+            );
+            let err = parse_module(&src).expect_err("overwriting reserved sys_mem region must fail");
+            assert_eq!(err.code, "E066_RESERVED_RUNTIME_ADDR");
+            assert!(
+                err.message.contains(expected_region),
+                "Expected diagnostic to name {expected_region}, got: {}",
+                err.message
+            );
+        }
+    }
+
+    #[test]
     fn layout_exceeding_64mib_linear_memory_is_rejected() {
         let src = r#"
 layout TooBig at 16770000 {

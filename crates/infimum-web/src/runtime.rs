@@ -714,6 +714,67 @@ mod tests {
     }
 
     #[test]
+    fn sys_mem_abi_regions_are_strictly_disjoint() {
+        use crate::browser_abi as abi;
+        // Every shared host<->capsule memory region exported from std/sys_mem.ifm
+        // must be strictly ordered and non-overlapping (half-open word intervals [start, end)).
+        let regions: &[(&str, i64, i64)] = &[
+            ("SYS_CORE_REGS", 0, abi::SYS_HOST_RET_WORD + 1),
+            ("SYS_CLIP_RECTS", abi::SYS_CLIP_RECTS_WORD, abi::SYS_CLIP_RECTS_WORD + 64),
+            (
+                "SYS_FORMA_MAILBOX",
+                abi::SYS_FORMA_MAILBOX_WORD,
+                abi::SYS_FORMA_FOCUS_SET_THIS_FRAME_WORD + 1,
+            ),
+            (
+                "SYS_INPUT",
+                abi::SYS_INPUT_BASE_WORD,
+                abi::SYS_POINTER_LOCK_WORD + 1,
+            ),
+            (
+                "SYS_FONT_METRICS",
+                abi::SYS_FONT_METRICS_FLAG_WORD,
+                abi::SYS_FONT_METRICS_TABLE_WORD + 528,
+            ),
+            (
+                "SYS_SCRATCH",
+                abi::SYS_SCRATCH_BASE_WORD,
+                abi::SYS_SCRATCH_BASE_WORD + abi::SYS_SCRATCH_CAP_WORDS,
+            ),
+            (
+                "SYS_CLIPBOARD",
+                abi::SYS_CLIPBOARD_MAILBOX_WORD,
+                abi::SYS_CLIPBOARD_MAILBOX_WORD + abi::CLIPBOARD_MAX_CHARS + 2,
+            ),
+            (
+                "SYS_GPU_PRIMS",
+                abi::SYS_GPU_PRIMS_WORD,
+                abi::SYS_GPU_PRIMS_WORD + 640_000,
+            ),
+        ];
+        for pair in regions.windows(2) {
+            let (name_a, start_a, end_a) = pair[0];
+            let (name_b, start_b, end_b) = pair[1];
+            assert!(start_a < end_a, "Empty or inverted ABI region {name_a}: [{start_a}..{end_a})");
+            assert!(start_b < end_b, "Empty or inverted ABI region {name_b}: [{start_b}..{end_b})");
+            assert!(
+                end_a <= start_b,
+                "ABI memory overlap: {name_a} [{start_a}..{end_a}) overlaps {name_b} [{start_b}..{end_b})"
+            );
+        }
+        let (_, _, gpu_end) = regions.last().unwrap();
+        assert!(
+            *gpu_end <= abi::SYS_USER_LAYOUT_START_WORD,
+            "GPU stream end ({gpu_end}) exceeds SYS_USER_LAYOUT_START_WORD ({})",
+            abi::SYS_USER_LAYOUT_START_WORD
+        );
+        assert_eq!(abi::GPU_CLIPS_BYTE_OFFSET, abi::SYS_CLIP_RECTS_WORD * 4);
+        assert_eq!(abi::SYS_FONT_METRICS_BYTE_OFFSET, abi::SYS_FONT_METRICS_FLAG_WORD * 4);
+        assert_eq!(abi::SYS_INPUT_BYTE_OFFSET, abi::SYS_INPUT_BASE_WORD * 4);
+        assert_eq!(abi::GPU_CMD_BYTE_OFFSET, abi::SYS_GPU_PRIMS_WORD * 4);
+    }
+
+    #[test]
     fn studio_capsule_selects_and_copies_chat_message_substring() {
         let p = studio_capsule_path();
         assert!(p.exists(), "Expected precompiled Infimum Code capsule at {}", p.display());

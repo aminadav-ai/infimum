@@ -13,7 +13,14 @@ use "std/utf8.ifm";
 pub const STD_FONT_METRICS_FLAG_WORD: i64 = SYS_FONT_METRICS_FLAG_WORD;
 pub const STD_FONT_METRICS_TABLE_WORD: i64 = SYS_FONT_METRICS_TABLE_WORD;
 pub const STD_FONT_ATLAS_SLOTS: i64 = 176;
-pub const STD_STR_SCRATCH_WORD: i64 = SYS_TEXT_SCRATCH_WORD;
+const TEXT_SCRATCH_CAP: i64 = 512;
+
+// Auto-placed, Z3-isolated codepoint buffer for BiDi string rendering.
+// Compiler guarantees zero overlap with hardware clip rects, ABI mailboxes, or user layouts,
+// and Z3 formally proves every index access is strictly within 0..TEXT_SCRATCH_CAP.
+layout StdTextScratch {
+  cps: words[512],
+}
 
 pub fn codepoint_to_atlas(cp: i64) -> i64 {
   if cp >= ' ' && cp <= '~' { cp - ' ' }
@@ -112,28 +119,33 @@ pub fn ui_text(x: i64, y: i64, s: str, size: i64, style: i64, rgba: i64, clip: i
   let mut pos = 0;
   let mut n = 0;
   let mut has_rtl = false;
-  while pos < bytes.len && n < SYS_TEXT_SCRATCH_CAP_WORDS max 512 {
+  while pos < bytes.len && n < TEXT_SCRATCH_CAP max 512 {
     let (cp, next_pos) = utf8_decode_next(bytes, pos);
     if next_pos <= pos { break; }
-    mem_store(STD_STR_SCRATCH_WORD + n, cp);
+    if n >= 0 && n < TEXT_SCRATCH_CAP {
+      StdTextScratch.cps[n] = cp;
+    }
     if is_rtl_cp(cp) { has_rtl = true; }
     n += 1;
     pos = next_pos;
   }
+  let count = if n < 0 { 0 } else if n > TEXT_SCRATCH_CAP { TEXT_SCRATCH_CAP } else { n };
   let mut cx = x;
   if !has_rtl {
-    for i in 0..n max 512 {
-      cx += ui_glyph(cx, y, mem_load(STD_STR_SCRATCH_WORD + i), size, style, rgba, clip);
+    for i in 0..count max 512 {
+      cx += ui_glyph(cx, y, StdTextScratch.cps[i], size, style, rgba, clip);
     }
   } else {
     let mut i = 0;
-    while i < n max 512 {
-      let cp = mem_load(STD_STR_SCRATCH_WORD + i);
+    while i < count max 512 {
+      if i < 0 { break; }
+      let cp = StdTextScratch.cps[i];
       if is_rtl_cp(cp) {
         let mut re = i + 1;
         let mut scan = re;
-        while scan < n max 512 {
-          let sc = mem_load(STD_STR_SCRATCH_WORD + scan);
+        while scan < count max 512 {
+          if scan < 0 { break; }
+          let sc = StdTextScratch.cps[scan];
           if is_rtl_cp(sc) {
             re = scan + 1;
             scan += 1;
@@ -145,7 +157,8 @@ pub fn ui_text(x: i64, y: i64, s: str, size: i64, style: i64, rgba: i64, clip: i
         }
         let mut k = re - 1;
         while k >= i max 512 {
-          cx += ui_glyph(cx, y, mem_load(STD_STR_SCRATCH_WORD + k), size, style, rgba, clip);
+          if k < 0 || k >= TEXT_SCRATCH_CAP { break; }
+          cx += ui_glyph(cx, y, StdTextScratch.cps[k], size, style, rgba, clip);
           if k == 0 { break; }
           k -= 1;
         }

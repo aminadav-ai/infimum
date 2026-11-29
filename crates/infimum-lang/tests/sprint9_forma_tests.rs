@@ -495,11 +495,9 @@ use "std/prelude.ifm";
 use "std/text_edit.ifm";
 use "std/markdown.ifm";
 
-layout DemoMem at 0 {
-  cursor_kind: word at 11,
-  prim_count: word at 12,
-  edit_buf: words[512] at 1000,
-  md_buf: words[512] at 2000,
+layout DemoMem {
+  edit_buf: words[512],
+  md_buf: words[512],
 }
 
 export fn init_app() -[Mem]-> unit {
@@ -513,7 +511,7 @@ export fn init_app() -[Mem]-> unit {
 }
 
 export fn step_ui(vw: i64, vh: i64, mx: i64, my: i64, _m_down: i64, _m_clicked: i64, _wheel_dy: i64, _key_char: i64, _key_special: i64) -[Mem, Gpu]-> i64 {
-  DemoMem.prim_count = 0;
+  gfx_reset_prims();
   let w = clamp_i64(vw, 320, 2560);
   let h = clamp_i64(vh, 240, 1440);
   let th = THEME_DARK;
@@ -526,12 +524,12 @@ export fn step_ui(vw: i64, vh: i64, mx: i64, my: i64, _m_down: i64, _m_clicked: 
   );
   let _ = md_measure_h(DemoMem::md_buf, 500, w - 40, 14, 20, th);
   let _ = md_draw(DemoMem::md_buf, 500, 20, 32 + eh, w - 40, 14, 20, th, 0, 0, h);
-  DemoMem.prim_count
+  gfx_prim_count()
 }
 
 export fn get_cmd_byte_offset() -[Mem]-> i64 { GPU_CMD_BYTE_OFFSET }
 export fn get_clips_byte_offset() -[Mem]-> i64 { GPU_CLIPS_BYTE_OFFSET }
-export fn get_prim_count() -[Mem]-> i64 { DemoMem.prim_count }
+export fn get_prim_count() -[Mem]-> i64 { gfx_prim_count() }
 export fn get_cursor_kind() -[Mem]-> i64 { 0 }
 export fn ifw_unicode_atlas() -[Mem]-> i64 { 1 }
 "##;

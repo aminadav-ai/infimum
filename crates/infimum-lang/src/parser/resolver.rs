@@ -2020,8 +2020,19 @@ impl ModuleResolver {
     }
 
     pub(super) fn verify_no_layout_overlaps(&self) -> Result<(), InfimumDiagnostic> {
-        // Protect std/gfx reserved runtime words (11 = cursor_kind, 12 = prim_count) in GPU apps
+        // Protect all std/sys_mem reserved runtime words & ABI mailboxes in GPU apps.
         if self.has_std_gfx {
+            const RESERVED_GPU_REGIONS: &[(i64, i64, &str)] = &[
+                (16, 17, "SYS_SCRATCH_CURSOR_WORD"),
+                (62, 63, "SYS_HOST_RET_WORD"),
+                (64, 128, "SYS_CLIP_RECTS_WORD (hardware clip rects)"),
+                (128, 192, "SYS_FORMA_MAILBOX_WORD (Forma input/action mailbox)"),
+                (192, 224, "SYS_INPUT_BASE_WORD (unified input state)"),
+                (256, 1024, "SYS_FONT_METRICS (proportional font advance table)"),
+                (4096, 49152, "SYS_SCRATCH_BASE_WORD (FrameScratch bump arena)"),
+                (49152, 65536, "SYS_CLIPBOARD_BASE_WORD (clipboard UTF-8 mailbox)"),
+                (65536, 705536, "SYS_GPU_PRIMS_BASE_WORD (GPU primitive command stream)"),
+            ];
             for (start, end, label, span) in &self.layout_spans {
                 let field_name = label.rsplit("::").next().unwrap_or("");
                 if *start <= 11 && 11 < *end && field_name != "cursor_kind" {
@@ -2045,6 +2056,19 @@ impl ModuleResolver {
                         *span,
                         "Omit 'at 0' (layouts without 'at' auto-place safely at word 705536+) or explicitly pin 'prim_count: word at 12'",
                     ));
+                }
+                for &(r_start, r_end, r_name) in RESERVED_GPU_REGIONS {
+                    if *start < r_end && r_start < *end {
+                        return Err(InfimumDiagnostic::new(
+                            "E066_RESERVED_RUNTIME_ADDR",
+                            "layout",
+                            format!(
+                                "Layout field '{label}' ([{start}..{end})) overlaps reserved std/sys_mem region {r_name} ([{r_start}..{r_end}))"
+                            ),
+                            *span,
+                            "Remove explicit 'at <offset>' so the compiler auto-places this layout safely at word 705536+ (above all system ABI & GPU memory)",
+                        ));
+                    }
                 }
             }
         }
