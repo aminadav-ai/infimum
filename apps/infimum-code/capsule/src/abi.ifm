@@ -240,6 +240,7 @@ pub layout StudioMem {
   // Confirm-Delete & In-App API Key Settings State
   confirm_del_kind: word,
   confirm_del_idx: word,
+  close_confirmed: word,
   keys_status_mask: word,
   keys_sel_prov: word inv 0..=6,
   keys_test_ok: word,

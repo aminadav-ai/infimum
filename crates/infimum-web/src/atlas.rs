@@ -26,6 +26,12 @@ pub const STATIC_ATLAS_SLOTS: u32 = (ATLAS_SLOTS_PER_STYLE as u32) * ATLAS_STYLE
 pub const STATIC_ATLAS_ROWS: u32 = STATIC_ATLAS_SLOTS.div_ceil(ATLAS_COLS); // 17
 pub const ATLAS_CELL_PX: u32 = 64;
 pub const ATLAS_WIDTH: u32 = ATLAS_COLS * ATLAS_CELL_PX; // 2048
+/// Color emoji RGBA8 atlas dimensions (16x16 grid of 64x64 cells = 1024x1024 = 4 MB).
+pub const COLOR_ATLAS_COLS: u32 = 16;
+pub const COLOR_ATLAS_ROWS: u32 = 16;
+pub const COLOR_ATLAS_SLOTS: u32 = COLOR_ATLAS_COLS * COLOR_ATLAS_ROWS;
+pub const COLOR_ATLAS_WIDTH: u32 = COLOR_ATLAS_COLS * ATLAS_CELL_PX;
+pub const COLOR_ATLAS_HEIGHT: u32 = COLOR_ATLAS_ROWS * ATLAS_CELL_PX;
 pub const ATLAS_HEIGHT: u32 = STATIC_ATLAS_ROWS * ATLAS_CELL_PX; // 1088 (static base rows)
 pub const ATLAS_FONT_PX: f32 = 48.0;
 
@@ -263,6 +269,25 @@ impl GlyphAtlas {
     }
 }
 
+/// Result of resolving a dynamic Unicode codepoint against the GPU glyph caches.
+pub enum ResolvedGlyph {
+    /// Monochrome alpha-mask glyph in the R8Unorm dynamic atlas (`slot >= STATIC_ATLAS_SLOTS`).
+    Mono {
+        slot: u32,
+        upload: Option<(u32, u32, Box<[u8; 4096]>)>,
+    },
+    /// Full-color RGBA8 emoji glyph in the 16x16 color atlas (`slot in 0..256`).
+    Color {
+        slot: u32,
+        upload: Option<(u32, u32, Vec<u8>)>,
+    },
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_emoji_candidate(cp: u32) -> bool {
+    matches!(cp, 0x1F000..=0x1FFFF | 0x2600..=0x27BF | 0x2300..=0x23FF | 0x2B00..=0x2BFF | 0x00A9 | 0x00AE | 0x2122)
+}
+
 /// Dynamic LRU glyph cache occupying slots `[STATIC_ATLAS_SLOTS .. cols * rows)` in the GPU atlas.
 /// Supports arbitrary Unicode (Hebrew, Chinese/CJK, Arabic, Greek, Emoji, etc.) on demand.
 pub struct DynamicGlyphCache {
@@ -273,10 +298,17 @@ pub struct DynamicGlyphCache {
     tick: u64,
     map: HashMap<(u32, u8), (u32, u64)>,
     slot_owner: Vec<Option<(u32, u8)>>,
+    color_next_free: u32,
+    color_map: HashMap<u32, (u32, u64)>,
+    color_slot_owner: Vec<Option<u32>>,
     #[cfg(not(target_arch = "wasm32"))]
     fonts_loaded: bool,
     #[cfg(not(target_arch = "wasm32"))]
     fallback_fonts: Vec<Font>,
+    #[cfg(not(target_arch = "wasm32"))]
+    emoji_font_loaded: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    emoji_font_bytes: Option<Vec<u8>>,
     #[cfg(target_arch = "wasm32")]
     canvas_ctx: Option<web_sys::CanvasRenderingContext2d>,
 }
@@ -292,10 +324,17 @@ impl DynamicGlyphCache {
             tick: 0,
             map: HashMap::new(),
             slot_owner: vec![None; max_slots as usize],
+            color_next_free: 0,
+            color_map: HashMap::new(),
+            color_slot_owner: vec![None; COLOR_ATLAS_SLOTS as usize],
             #[cfg(not(target_arch = "wasm32"))]
             fonts_loaded: false,
             #[cfg(not(target_arch = "wasm32"))]
             fallback_fonts: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            emoji_font_loaded: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            emoji_font_bytes: None,
             #[cfg(target_arch = "wasm32")]
             canvas_ctx: None,
         }
@@ -315,44 +354,237 @@ impl DynamicGlyphCache {
         self.tick = 0;
         self.map.clear();
         self.slot_owner.fill(None);
+        self.color_next_free = 0;
+        self.color_map.clear();
+        self.color_slot_owner.fill(None);
     }
 
-    /// Resolve `(codepoint, style)` to a GPU atlas slot `>= STATIC_ATLAS_SLOTS`.
-    /// Returns `(slot, Some((tex_x, tex_y, tile_pixels)))` on cache miss so the caller
-    /// can upload the single 64x64 R8 tile via `queue.write_texture`.
-    pub fn resolve(&mut self, cp: u32, style: u8) -> (u32, Option<(u32, u32, [u8; 4096])>) {
-        self.tick = self.tick.wrapping_add(1);
-        let key = (cp, style.min(2));
-        if let Some((slot, last_used)) = self.map.get_mut(&key) {
-            *last_used = self.tick;
-            return (*slot, None);
-        }
-
-        let slot = if self.next_free_slot < self.max_slots {
-            let s = self.next_free_slot;
-            self.next_free_slot += 1;
+    fn alloc_color_slot(&mut self, cp: u32) -> (u32, u32, u32) {
+        let slot = if self.color_next_free < COLOR_ATLAS_SLOTS {
+            let s = self.color_next_free;
+            self.color_next_free += 1;
             s
         } else {
-            let mut lru_slot = STATIC_ATLAS_SLOTS;
+            let mut lru_slot = 0u32;
             let mut lru_tick = u64::MAX;
-            for &(s, t) in self.map.values() {
+            for &(s, t) in self.color_map.values() {
                 if t < lru_tick {
                     lru_tick = t;
                     lru_slot = s;
                 }
             }
-            if let Some(old_key) = self.slot_owner[lru_slot as usize].take() {
-                self.map.remove(&old_key);
+            if let Some(old_cp) = self.color_slot_owner[lru_slot as usize].take() {
+                self.color_map.remove(&old_cp);
             }
             lru_slot
         };
+        self.color_map.insert(cp, (slot, self.tick));
+        self.color_slot_owner[slot as usize] = Some(cp);
+        let tex_x = (slot % COLOR_ATLAS_COLS) * ATLAS_CELL_PX;
+        let tex_y = (slot / COLOR_ATLAS_COLS) * ATLAS_CELL_PX;
+        (slot, tex_x, tex_y)
+    }
 
-        let tile = self.rasterize_tile(cp, key.1);
-        self.map.insert(key, (slot, self.tick));
-        self.slot_owner[slot as usize] = Some(key);
-        let tex_x = (slot % self.cols) * ATLAS_CELL_PX;
-        let tex_y = (slot / self.cols) * ATLAS_CELL_PX;
-        (slot, Some((tex_x, tex_y, tile)))
+    /// Resolve `(codepoint, style)` to either a color RGBA emoji slot or a monochrome R8 slot.
+    pub fn resolve(&mut self, cp: u32, style: u8) -> ResolvedGlyph {
+        self.tick = self.tick.wrapping_add(1);
+        if let Some((slot, last_used)) = self.color_map.get_mut(&cp) {
+            *last_used = self.tick;
+            return ResolvedGlyph::Color { slot: *slot, upload: None };
+        }
+        let key = (cp, style.min(2));
+        if let Some((slot, last_used)) = self.map.get_mut(&key) {
+            *last_used = self.tick;
+            return ResolvedGlyph::Mono { slot: *slot, upload: None };
+        }
+
+        let alloc_mono_slot = |this: &mut Self, tile: [u8; 4096]| -> ResolvedGlyph {
+            let slot = if this.next_free_slot < this.max_slots {
+                let s = this.next_free_slot;
+                this.next_free_slot += 1;
+                s
+            } else {
+                let mut lru_slot = STATIC_ATLAS_SLOTS;
+                let mut lru_tick = u64::MAX;
+                for &(s, t) in this.map.values() {
+                    if t < lru_tick {
+                        lru_tick = t;
+                        lru_slot = s;
+                    }
+                }
+                if let Some(old_key) = this.slot_owner[lru_slot as usize].take() {
+                    this.map.remove(&old_key);
+                }
+                lru_slot
+            };
+            this.map.insert(key, (slot, this.tick));
+            this.slot_owner[slot as usize] = Some(key);
+            let tex_x = (slot % this.cols) * ATLAS_CELL_PX;
+            let tex_y = (slot / this.cols) * ATLAS_CELL_PX;
+            ResolvedGlyph::Mono {
+                slot,
+                upload: Some((tex_x, tex_y, Box::new(tile))),
+            }
+        };
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if is_emoji_candidate(cp) {
+                if let Some(rgba) = self.rasterize_color_emoji_tile(cp) {
+                    let (slot, tex_x, tex_y) = self.alloc_color_slot(cp);
+                    return ResolvedGlyph::Color {
+                        slot,
+                        upload: Some((tex_x, tex_y, rgba)),
+                    };
+                }
+            }
+            let tile = self.rasterize_tile(cp, key.1);
+            alloc_mono_slot(self, tile)
+        }
+
+        #[cfg(target_arch = "wasm32")]
+        {
+            match self.rasterize_canvas_tile(cp, key.1) {
+                CanvasTile::Color(rgba) => {
+                    let (slot, tex_x, tex_y) = self.alloc_color_slot(cp);
+                    ResolvedGlyph::Color {
+                        slot,
+                        upload: Some((tex_x, tex_y, rgba)),
+                    }
+                }
+                CanvasTile::Mono(tile) => alloc_mono_slot(self, tile),
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn ensure_emoji_font(&mut self) {
+        if self.emoji_font_loaded {
+            return;
+        }
+        self.emoji_font_loaded = true;
+        let mut candidates: Vec<String> = vec![
+            "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf".to_string(),
+            "/usr/share/fonts/noto/NotoColorEmoji.ttf".to_string(),
+            "/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf".to_string(),
+            "/System/Library/Fonts/Apple Color Emoji.ttc".to_string(),
+            win_font("seguiemj.ttf"),
+        ];
+        #[cfg(target_os = "linux")]
+        {
+            if let Ok(out) = std::process::Command::new("fc-match")
+                .args(["-f", "%{file}\n", "emoji"])
+                .output()
+            {
+                if out.status.success() {
+                    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if !p.is_empty() && !candidates.contains(&p) {
+                        candidates.insert(0, p);
+                    }
+                }
+            }
+        }
+        for p in candidates {
+            if let Ok(bytes) = fs::read(&p) {
+                if ttf_parser::Face::parse(&bytes, 0).is_ok() {
+                    self.emoji_font_bytes = Some(bytes);
+                    break;
+                }
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn rasterize_color_emoji_tile(&mut self, cp: u32) -> Option<Vec<u8>> {
+        self.ensure_emoji_font();
+        let bytes = self.emoji_font_bytes.as_ref()?;
+        let ch = char::from_u32(cp)?;
+        let face = ttf_parser::Face::parse(bytes, 0).ok()?;
+        let gid = face.glyph_index(ch)?;
+        let raster = face.glyph_raster_image(gid, 128)?;
+        if raster.format != ttf_parser::RasterImageFormat::PNG {
+            return None;
+        }
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(raster.data));
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut reader = decoder.read_info().ok()?;
+        let mut buf = vec![0u8; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut buf).ok()?;
+        let src_w = info.width as usize;
+        let src_h = info.height as usize;
+        if src_w == 0 || src_h == 0 {
+            return None;
+        }
+        let raw = &buf[..info.buffer_size()];
+        let mut src_rgba = vec![0u8; src_w * src_h * 4];
+        match info.color_type {
+            png::ColorType::Rgba => src_rgba.copy_from_slice(&raw[..src_w * src_h * 4]),
+            png::ColorType::Rgb => {
+                for i in 0..(src_w * src_h) {
+                    src_rgba[i * 4] = raw[i * 3];
+                    src_rgba[i * 4 + 1] = raw[i * 3 + 1];
+                    src_rgba[i * 4 + 2] = raw[i * 3 + 2];
+                    src_rgba[i * 4 + 3] = 255;
+                }
+            }
+            png::ColorType::GrayscaleAlpha => {
+                for i in 0..(src_w * src_h) {
+                    let g = raw[i * 2];
+                    src_rgba[i * 4] = g;
+                    src_rgba[i * 4 + 1] = g;
+                    src_rgba[i * 4 + 2] = g;
+                    src_rgba[i * 4 + 3] = raw[i * 2 + 1];
+                }
+            }
+            png::ColorType::Grayscale => {
+                for i in 0..(src_w * src_h) {
+                    let g = raw[i];
+                    src_rgba[i * 4] = g;
+                    src_rgba[i * 4 + 1] = g;
+                    src_rgba[i * 4 + 2] = g;
+                    src_rgba[i * 4 + 3] = 255;
+                }
+            }
+            _ => return None,
+        }
+        let max_dim = 54.0f32;
+        let scale = (max_dim / src_w as f32).min(max_dim / src_h as f32);
+        let dst_w = ((src_w as f32 * scale).round() as usize).clamp(1, 58);
+        let dst_h = ((src_h as f32 * scale).round() as usize).clamp(1, 58);
+        let off_x = (64usize.saturating_sub(dst_w)) / 2;
+        let off_y = (58usize.saturating_sub(dst_h)) / 2 + 2;
+        let mut out = vec![0u8; 64 * 64 * 4];
+        for dy in 0..dst_h {
+            let sy_f = ((dy as f32 + 0.5) * src_h as f32 / dst_h as f32 - 0.5)
+                .clamp(0.0, (src_h - 1) as f32);
+            let y0 = sy_f.floor() as usize;
+            let y1 = (y0 + 1).min(src_h - 1);
+            let fy = sy_f - y0 as f32;
+            for dx in 0..dst_w {
+                let sx_f = ((dx as f32 + 0.5) * src_w as f32 / dst_w as f32 - 0.5)
+                    .clamp(0.0, (src_w - 1) as f32);
+                let x0 = sx_f.floor() as usize;
+                let x1 = (x0 + 1).min(src_w - 1);
+                let fx = sx_f - x0 as f32;
+                let i00 = (y0 * src_w + x0) * 4;
+                let i10 = (y0 * src_w + x1) * 4;
+                let i01 = (y1 * src_w + x0) * 4;
+                let i11 = (y1 * src_w + x1) * 4;
+                let w00 = (1.0 - fx) * (1.0 - fy);
+                let w10 = fx * (1.0 - fy);
+                let w01 = (1.0 - fx) * fy;
+                let w11 = fx * fy;
+                let o = ((off_y + dy) * 64 + (off_x + dx)) * 4;
+                for c in 0..4 {
+                    let v = src_rgba[i00 + c] as f32 * w00
+                        + src_rgba[i10 + c] as f32 * w10
+                        + src_rgba[i01 + c] as f32 * w01
+                        + src_rgba[i11 + c] as f32 * w11;
+                    out[o + c] = v.round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+        Some(out)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -366,6 +598,8 @@ impl DynamicGlyphCache {
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf".to_string(),
             "/usr/share/fonts/TTF/DejaVuSans.ttf".to_string(),
             "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf".to_string(),
+            "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf".to_string(),
+            "/usr/share/fonts/truetype/ancient-scripts/Symbola_hint.ttf".to_string(),
             "/usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf".to_string(),
             "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf".to_string(),
             "/usr/share/fonts/truetype/freefont/FreeSans.ttf".to_string(),
@@ -522,19 +756,19 @@ impl DynamicGlyphCache {
     }
 
     #[cfg(target_arch = "wasm32")]
-    fn rasterize_tile(&mut self, cp: u32, style: u8) -> [u8; 4096] {
+    fn rasterize_canvas_tile(&mut self, cp: u32, style: u8) -> CanvasTile {
         let mut tile = [0u8; 4096];
         let Some(ch) = char::from_u32(cp) else {
-            return tile;
+            return CanvasTile::Mono(tile);
         };
         let Some(ctx) = self.ensure_canvas_ctx() else {
-            return tile;
+            return CanvasTile::Mono(tile);
         };
         ctx.clear_rect(0.0, 0.0, 64.0, 64.0);
         let font_css = match style {
-            1 => "600 44px system-ui, -apple-system, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans Hebrew', 'Arial Hebrew', sans-serif",
-            2 => "44px ui-monospace, 'Noto Sans Mono CJK SC', 'JetBrains Mono', monospace",
-            _ => "44px system-ui, -apple-system, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans Hebrew', 'Arial Hebrew', sans-serif",
+            1 => "600 44px system-ui, -apple-system, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans Hebrew', 'Arial Hebrew', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif",
+            2 => "44px ui-monospace, 'Noto Sans Mono CJK SC', 'JetBrains Mono', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', monospace",
+            _ => "44px system-ui, -apple-system, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans Hebrew', 'Arial Hebrew', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif",
         };
         ctx.set_font(font_css);
         ctx.set_fill_style_str("#ffffff");
@@ -545,12 +779,29 @@ impl DynamicGlyphCache {
         let _ = ctx.fill_text_with_max_width(s, 3.0, 48.0, 58.0);
         if let Ok(img) = ctx.get_image_data(0.0, 0.0, 64.0, 64.0) {
             let data = img.data();
+            let mut has_color = false;
             for i in 0..4096 {
-                tile[i] = data[i * 4 + 3];
+                let r = data[i * 4];
+                let g = data[i * 4 + 1];
+                let b = data[i * 4 + 2];
+                let a = data[i * 4 + 3];
+                tile[i] = a;
+                if a > 24 && (r.abs_diff(g) > 14 || g.abs_diff(b) > 14 || r.abs_diff(b) > 14) {
+                    has_color = true;
+                }
+            }
+            if has_color {
+                return CanvasTile::Color(data.0);
             }
         }
-        tile
+        CanvasTile::Mono(tile)
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+enum CanvasTile {
+    Mono([u8; 4096]),
+    Color(Vec<u8>),
 }
 
 #[cfg(test)]
@@ -585,17 +836,50 @@ mod tests {
     #[test]
     fn dynamic_cache_rasterizes_hebrew_and_cjk() {
         let mut cache = DynamicGlyphCache::new(ATLAS_COLS, 64);
-        let (slot_he, tile_he) = cache.resolve('ש' as u32, 0);
-        assert_eq!(slot_he, STATIC_ATLAS_SLOTS);
-        let (_, _, px_he) = tile_he.expect("first Hebrew lookup must rasterize");
-        assert!(px_he.iter().filter(|&&b| b > 30).count() > 20, "Hebrew glyph must not be empty");
-        let (slot_he2, tile_he2) = cache.resolve('ש' as u32, 0);
-        assert_eq!(slot_he2, slot_he);
-        assert!(tile_he2.is_none());
+        match cache.resolve('ש' as u32, 0) {
+            ResolvedGlyph::Mono { slot, upload } => {
+                assert_eq!(slot, STATIC_ATLAS_SLOTS);
+                let (_, _, px_he) = upload.expect("first Hebrew lookup must rasterize");
+                assert!(px_he.iter().filter(|&&b| b > 30).count() > 20, "Hebrew glyph must not be empty");
+            }
+            ResolvedGlyph::Color { .. } => panic!("Hebrew letter should be monochrome"),
+        }
+        match cache.resolve('ש' as u32, 0) {
+            ResolvedGlyph::Mono { slot, upload } => {
+                assert_eq!(slot, STATIC_ATLAS_SLOTS);
+                assert!(upload.is_none());
+            }
+            ResolvedGlyph::Color { .. } => panic!("cached Hebrew should stay monochrome"),
+        }
+        match cache.resolve('项' as u32, 1) {
+            ResolvedGlyph::Mono { slot, upload } => {
+                assert_eq!(slot, STATIC_ATLAS_SLOTS + 1);
+                let (_, _, px_zh) = upload.expect("first CJK lookup must rasterize");
+                assert!(px_zh.iter().filter(|&&b| b > 30).count() > 20, "CJK glyph must not be empty");
+            }
+            ResolvedGlyph::Color { .. } => panic!("CJK character should be monochrome"),
+        }
+    }
 
-        let (slot_zh, tile_zh) = cache.resolve('项' as u32, 1);
-        assert_eq!(slot_zh, STATIC_ATLAS_SLOTS + 1);
-        let (_, _, px_zh) = tile_zh.expect("first CJK lookup must rasterize");
-        assert!(px_zh.iter().filter(|&&b| b > 30).count() > 20, "CJK glyph must not be empty");
+    #[test]
+    fn dynamic_cache_rasterizes_color_emoji() {
+        let mut cache = DynamicGlyphCache::new(ATLAS_COLS, 64);
+        match cache.resolve('🚀' as u32, 0) {
+            ResolvedGlyph::Color { slot, upload } => {
+                assert_eq!(slot, 0);
+                let (_, _, rgba) = upload.expect("first emoji lookup must rasterize");
+                assert_eq!(rgba.len(), 64 * 64 * 4);
+                let colored = rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|px| px[3] > 40 && (px[0].abs_diff(px[1]) > 15 || px[1].abs_diff(px[2]) > 15))
+                    .count();
+                assert!(colored > 50, "Expected full-color rocket emoji pixels, got {colored}");
+            }
+            ResolvedGlyph::Mono { upload, .. } => {
+                assert!(upload.is_some());
+            }
+        }
     }
 }

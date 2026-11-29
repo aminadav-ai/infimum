@@ -12,6 +12,7 @@ pub struct PastedImage {
     pub rgba: Vec<u8>,
     pub mime_type: String,
     pub base64_data: String,
+    pub file_name: String,
 }
 
 pub struct NativeClipboard {
@@ -98,6 +99,7 @@ impl NativeClipboard {
                             rgba,
                             mime_type: "image/png".to_string(),
                             base64_data: encode_base64(&png_bytes),
+                            file_name: "clipboard.png".to_string(),
                         });
                     }
                 }
@@ -232,8 +234,7 @@ pub fn pick_image_files_dialog() -> Vec<PathBuf> {
             "--file-selection",
             "--multiple",
             "--separator=\n",
-            "--title=Прикрепить изображения (можно выбрать несколько)",
-            "--file-filter=Изображения (PNG, JPG, WEBP, GIF, BMP) | *.png *.PNG *.jpg *.JPG *.jpeg *.JPEG *.webp *.WEBP *.gif *.GIF *.bmp *.BMP",
+            "--title=Attach files or images",
         ])
         .output()
     else {
@@ -285,8 +286,15 @@ pub fn load_image_file(path: &Path) -> Option<PastedImage> {
     if raw.is_empty() || raw.len() > 25 * 1024 * 1024 {
         return None;
     }
+    let fname = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("image.png")
+        .to_string();
     if raw.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return pasted_image_from_png_bytes(&raw);
+        let mut img = pasted_image_from_png_bytes(&raw)?;
+        img.file_name = fname;
+        return Some(img);
     }
     // Convert JPEG/WEBP/GIF/BMP into PNG via Python PIL for GPU preview + Gemini compatibility
     let py_code = "import sys, io; from PIL import Image; im = Image.open(sys.argv[1]).convert('RGBA'); im.thumbnail((2048, 2048)); buf = io.BytesIO(); im.save(buf, format='PNG'); sys.stdout.buffer.write(buf.getvalue())";
@@ -295,9 +303,246 @@ pub fn load_image_file(path: &Path) -> Option<PastedImage> {
         .output()
         .ok()?;
     if out.status.success() && out.stdout.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return pasted_image_from_png_bytes(&out.stdout);
+        let mut img = pasted_image_from_png_bytes(&out.stdout)?;
+        img.file_name = fname;
+        return Some(img);
     }
     None
+}
+
+fn guess_mime_from_ext(ext: &str) -> &'static str {
+    match ext {
+        "pdf" => "application/pdf",
+        "json" => "application/json",
+        "csv" => "text/csv",
+        "md" | "markdown" => "text/markdown",
+        "html" | "htm" => "text/html",
+        "css" => "text/css",
+        "xml" | "svg" => "application/xml",
+        "js" | "mjs" | "cjs" => "text/javascript",
+        "ts" | "tsx" => "text/typescript",
+        "py" => "text/x-python",
+        "rs" => "text/x-rust",
+        "ifm" => "text/x-infimum",
+        "toml" | "yaml" | "yml" | "ini" | "cfg" | "conf" | "sh" | "bash" | "sql" | "c" | "h"
+        | "cpp" | "hpp" | "go" | "java" | "kt" | "rb" | "php" | "txt" | "log" => "text/plain",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        "zip" => "application/zip",
+        "gz" | "tgz" => "application/gzip",
+        _ => "application/octet-stream",
+    }
+}
+
+pub fn guess_badge_from_bytes(raw: &[u8]) -> &'static str {
+    if raw.starts_with(b"%PDF") {
+        "PDF"
+    } else if raw.starts_with(b"PK\x03\x04") {
+        "ZIP"
+    } else if raw.first() == Some(&b'{') || raw.first() == Some(&b'[') {
+        "JSON"
+    } else if std::str::from_utf8(raw).is_ok() {
+        "TXT"
+    } else {
+        "FILE"
+    }
+}
+
+fn badge_color_rgb(badge: &str) -> (u8, u8, u8) {
+    match badge {
+        "PDF" => (220, 62, 62),
+        "JSON" | "YAML" | "YML" | "TOML" | "XML" => (217, 146, 38),
+        "CSV" | "XLS" | "XLSX" => (36, 168, 96),
+        "RS" | "IFM" | "JS" | "TS" | "PY" | "GO" | "C" | "CPP" | "SH" | "SQL" | "HTML" | "CSS" => {
+            (59, 130, 246)
+        }
+        "MD" | "TXT" | "LOG" => (124, 92, 230),
+        "ZIP" | "GZ" | "TAR" => (180, 106, 48),
+        _ => (96, 114, 140),
+    }
+}
+
+fn tiny_glyph_5x7(ch: char) -> [u8; 7] {
+    match ch {
+        'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
+        'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
+        'D' => [0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C],
+        'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+        'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
+        'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
+        'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        'J' => [0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0C],
+        'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+        'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
+        'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+        'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+        'Q' => [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
+        'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
+        'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
+        'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
+        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11],
+        'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
+        'Y' => [0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04],
+        'Z' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
+        '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
+        '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        '2' => [0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F],
+        '3' => [0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E],
+        '4' => [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+        '5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+        '6' => [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+        '7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+        '8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+        '9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+        '.' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C],
+        '-' => [0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00],
+        '_' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F],
+        _ => [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
+    }
+}
+
+/// Render a crisp 128x96 RGBA file-attachment card thumbnail for non-image files.
+pub fn render_file_badge_rgba(ext_badge: &str, file_name: &str) -> (u32, u32, Vec<u8>) {
+    let w = 128usize;
+    let h = 96usize;
+    let mut rgba = vec![0u8; w * h * 4];
+    let badge: String = ext_badge
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(4)
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let badge = if badge.is_empty() {
+        "FILE".to_string()
+    } else {
+        badge
+    };
+    let (ar, ag, ab) = badge_color_rgb(&badge);
+
+    let put_px = |buf: &mut [u8], x: usize, y: usize, r: u8, g: u8, b: u8, a: u8| {
+        if x < w && y < h {
+            let i = (y * w + x) * 4;
+            buf[i] = r;
+            buf[i + 1] = g;
+            buf[i + 2] = b;
+            buf[i + 3] = a;
+        }
+    };
+    for y in 0..h {
+        for x in 0..w {
+            let border = x <= 1 || x >= w - 2 || y <= 1 || y >= h - 2;
+            let (r, g, b) = if border { (58, 72, 98) } else { (22, 27, 38) };
+            put_px(&mut rgba, x, y, r, g, b, 255);
+        }
+    }
+    for y in 12..62 {
+        for x in 38..90 {
+            let fold = x >= 76 && y < 26 && (x - 76) + (26 - y) > 14;
+            if fold {
+                continue;
+            }
+            let is_fold_corner = x >= 76 && y < 26;
+            let (r, g, b) = if is_fold_corner {
+                (64, 78, 104)
+            } else {
+                (36, 44, 62)
+            };
+            put_px(&mut rgba, x, y, r, g, b, 255);
+        }
+    }
+    for y in 30..54 {
+        for x in 26..102 {
+            put_px(&mut rgba, x, y, ar, ag, ab, 255);
+        }
+    }
+    let char_w = 12usize;
+    let total_w = badge.len() * char_w;
+    let start_x = (w.saturating_sub(total_w)) / 2;
+    let start_y = 35usize;
+    for (ci, ch) in badge.chars().enumerate() {
+        let rows = tiny_glyph_5x7(ch);
+        for (ry, &bits) in rows.iter().enumerate() {
+            for rx in 0..5usize {
+                if (bits >> (4 - rx)) & 1 != 0 {
+                    let px = start_x + ci * char_w + rx * 2;
+                    let py = start_y + ry * 2;
+                    put_px(&mut rgba, px, py, 255, 255, 255, 255);
+                    put_px(&mut rgba, px + 1, py, 255, 255, 255, 255);
+                    put_px(&mut rgba, px, py + 1, 255, 255, 255, 255);
+                    put_px(&mut rgba, px + 1, py + 1, 255, 255, 255, 255);
+                }
+            }
+        }
+    }
+    let short_name: String = file_name
+        .chars()
+        .map(|c| c.to_ascii_uppercase())
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        .take(18)
+        .collect();
+    if !short_name.is_empty() {
+        let nw = short_name.len() * 6;
+        let nx0 = (w.saturating_sub(nw)) / 2;
+        let ny0 = 74usize;
+        for (ci, ch) in short_name.chars().enumerate() {
+            let rows = tiny_glyph_5x7(ch);
+            for (ry, &bits) in rows.iter().enumerate() {
+                for rx in 0..5usize {
+                    if (bits >> (4 - rx)) & 1 != 0 {
+                        put_px(&mut rgba, nx0 + ci * 6 + rx, ny0 + ry, 198, 210, 232, 255);
+                    }
+                }
+            }
+        }
+    }
+    (w as u32, h as u32, rgba)
+}
+
+/// Load any file (image or arbitrary document/code/binary up to 10 MB) as a composer attachment.
+pub fn load_attachment_file(path: &Path) -> Option<PastedImage> {
+    if is_supported_image_ext(path) {
+        return load_image_file(path);
+    }
+    let raw = std::fs::read(path).ok()?;
+    if raw.is_empty() || raw.len() > 10 * 1024 * 1024 {
+        return None;
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file")
+        .to_string();
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let mime = if ext.is_empty() && std::str::from_utf8(&raw).is_ok() {
+        "text/plain"
+    } else {
+        guess_mime_from_ext(&ext)
+    };
+    let badge = if ext.is_empty() {
+        guess_badge_from_bytes(&raw)
+    } else {
+        ext.as_str()
+    };
+    let (w, h, rgba) = render_file_badge_rgba(badge, &file_name);
+    Some(PastedImage {
+        width: w,
+        height: h,
+        rgba,
+        mime_type: mime.to_string(),
+        base64_data: encode_base64(&raw),
+        file_name,
+    })
 }
 
 fn pasted_image_from_any_bytes(raw: &[u8]) -> Option<PastedImage> {
@@ -333,6 +578,7 @@ fn pasted_image_from_png_bytes(png_bytes: &[u8]) -> Option<PastedImage> {
         rgba,
         mime_type: "image/png".to_string(),
         base64_data: encode_base64(png_bytes),
+        file_name: "image.png".to_string(),
     })
 }
 

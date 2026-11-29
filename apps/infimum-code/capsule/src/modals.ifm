@@ -431,6 +431,25 @@ forma SettingsModal(
   }
 }
 
+fn apply_language_change(new_lang: i64) -[Mem, Net]-> unit {
+  StudioMem.lang_id = clamp_i64(new_lang, 0, 2);
+  save_settings();
+  // Immediately translate initial welcome message and default header when chat has not started yet.
+  if StudioMem.active_conv_idx < 0 && StudioMem.msg_count == 1 {
+    if StudioMem.msg_meta[0].role == 1 && StudioMem.msg_meta[0].elapsed_tenths == 0 {
+      StudioMem.msg_count = 0;
+      StudioMem.msg_pool_cursor = StudioMem::msg_pool;
+      let welcome_ptr = scratch_alloc(512);
+      if welcome_ptr >= 0 {
+        buf_set_str(welcome_ptr, 500, tr_welcome_msg());
+        append_message(1, welcome_ptr, 0, 0, 0);
+      }
+      StudioMem.cached_layout_col_w = 0;
+      daemon::new_conv();
+    }
+  }
+}
+
 pub fn render_settings_modal(w: i64, h: i64) -[Mem, Net]-> unit {
   if StudioMem.settings_open == 1 {
     let th = StudioMem.theme;
@@ -581,9 +600,9 @@ pub fn render_settings_modal(w: i64, h: i64) -[Mem, Net]-> unit {
         }
         save_settings();
       },
-      SetAct::LangEn => { StudioMem.lang_id = 0; save_settings(); },
-      SetAct::LangRu => { StudioMem.lang_id = 1; save_settings(); },
-      SetAct::LangZh => { StudioMem.lang_id = 2; save_settings(); },
+      SetAct::LangEn => { apply_language_change(0); },
+      SetAct::LangRu => { apply_language_change(1); },
+      SetAct::LangZh => { apply_language_change(2); },
       _ => {},
     }
 
@@ -636,7 +655,7 @@ forma ConfirmDeleteModal(
 
 pub fn render_confirm_delete_modal(w: i64, h: i64) -[Mem, Net]-> unit {
   let kind = StudioMem.confirm_del_kind;
-  if kind == 1 || kind == 2 {
+  if kind == 1 || kind == 2 || kind == 3 {
     let th = StudioMem.theme;
     let scale = StudioMem.font_scale_pct;
     let safe_w = clamp_i64(w, 400, 4096);
@@ -652,16 +671,24 @@ pub fn render_confirm_delete_modal(w: i64, h: i64) -[Mem, Net]-> unit {
     let my0 = (safe_h - mh) / 2;
     let title = if kind == 1 {
       t3("Remove project folder?", "Убрать папку проекта?", "移除项目文件夹？")
+    } else if kind == 3 {
+      t3("AI task in progress", "ИИ сейчас выполняет задачу", "AI 正在执行任务")
     } else {
       t3("Delete conversation?", "Удалить диалог?", "删除对话？")
     };
     let desc = if kind == 1 {
       t3("The folder and its chats will be removed (files on disk stay intact).", "Папка и её диалоги будут удалены (файлы на диске сохранятся).", "将移除工作区及其对话记录（磁盘上的文件不受影响）。")
+    } else if kind == 3 {
+      t3("Stop the running AI agent and close Infimum Code?", "Прервать работу ИИ-агента и закрыть Infimum Code?", "是否中止当前 AI 任务并关闭 Infimum Code？")
     } else {
       t3("This conversation will be permanently deleted.", "Этот диалог будет удалён без возможности восстановления.", "此对话将被永久删除且无法恢复。")
     };
     let cancel_lbl = t3("Cancel", "Отмена", "取消");
-    let del_lbl = t3("Delete", "Удалить", "删除");
+    let del_lbl = if kind == 3 {
+      t3("Close", "Закрыть", "关闭")
+    } else {
+      t3("Delete", "Удалить", "删除")
+    };
 
     let confirm_clk = if StudioMem.frame_confirm_just_opened == 0 { StudioMem.frame_m_clicked } else { 0 };
     forma_set_pointer(StudioMem.frame_mx, StudioMem.frame_my, confirm_clk, 0);
@@ -678,7 +705,11 @@ pub fn render_confirm_delete_modal(w: i64, h: i64) -[Mem, Net]-> unit {
     if act == DelAct::Confirm {
       let target_idx = StudioMem.confirm_del_idx;
       StudioMem.confirm_del_kind = 0;
-      if kind == 1 {
+      if kind == 3 {
+        daemon::agent_cancel();
+        StudioMem.close_confirmed = 1;
+        ui_set_close_guard(2);
+      } else if kind == 1 {
         let was_active = target_idx == StudioMem.active_proj_idx;
         daemon::remove_project(target_idx);
         daemon::list_convs();

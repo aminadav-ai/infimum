@@ -33,6 +33,7 @@ ed25519-dalek = { version = "2", default-features = false, features = ["fast"] }
 infimum-rt = { path = "../infimum-rt" }
 pollster = "0.4"
 wasmi = "0.40"
+ttf-parser = "0.25"
 wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 wgpu = "24"
 winit = "0.30"

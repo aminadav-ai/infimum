@@ -27,6 +27,7 @@ struct Uniforms {
 @group(0) @binding(1) var atlas_tex: texture_2d<f32>;
 @group(0) @binding(2) var atlas_smp: sampler;
 @group(0) @binding(3) var img_tex: texture_2d<f32>;
+@group(0) @binding(4) var color_atlas_tex: texture_2d<f32>;
 
 struct PrimIn {
     @location(0) w0123: vec4<i32>,
@@ -206,6 +207,24 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if (kind == 1u) {
         // HiDPI Dynamic Unicode Glyph Atlas (64x64 cell / 48px em; 528 static slots + dynamic LRU slots)
         let is_dyn = (in.pmeta >> 14u) & 1u;
+        let is_color = (in.pmeta >> 26u) & 1u;
+        let cell_sz = max(in.rect.z * 1.333333, 1.0);
+        let origin = vec2<f32>(in.rect.x - in.rect.z * 0.0625, in.rect.y - in.rect.z * 0.12);
+        let local_uv = (in.px - origin) / vec2<f32>(cell_sz, cell_sz);
+        if (local_uv.x < 0.0 || local_uv.x > 1.0 || local_uv.y < 0.0 || local_uv.y > 1.0) {
+            discard;
+        }
+        if (is_color != 0u) {
+            let c_slot = (in.pmeta >> 15u) & 255u;
+            let c_col = f32(c_slot % 16u);
+            let c_row = f32(c_slot / 16u);
+            let c_uv = vec2<f32>((c_col + local_uv.x) / 16.0, (c_row + local_uv.y) / 16.0);
+            let rgba = textureSample(color_atlas_tex, atlas_smp, c_uv);
+            if (rgba.a < 0.03) {
+                discard;
+            }
+            return vec4<f32>(rgba.rgb, rgba.a * in.col1.a);
+        }
         var slot: u32 = 0u;
         if (is_dyn != 0u) {
             slot = (in.pmeta >> 15u) & 2047u;
@@ -216,12 +235,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             }
             let style = min((in.pmeta >> 12u) & 3u, 2u);
             slot = style * 176u + min(raw_idx, 175u);
-        }
-        let cell_sz = max(in.rect.z * 1.333333, 1.0);
-        let origin = vec2<f32>(in.rect.x - in.rect.z * 0.0625, in.rect.y - in.rect.z * 0.12);
-        let local_uv = (in.px - origin) / vec2<f32>(cell_sz, cell_sz);
-        if (local_uv.x < 0.0 || local_uv.x > 1.0 || local_uv.y < 0.0 || local_uv.y > 1.0) {
-            discard;
         }
         let a_cols = max(1u, u.atlas_cols);
         let a_rows = max(1u, u.atlas_rows);

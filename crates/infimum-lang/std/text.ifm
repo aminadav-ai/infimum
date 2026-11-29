@@ -51,6 +51,18 @@ pub fn is_cjk_cp(cp: i64) -> bool {
     || (cp >= 65280 && cp <= 65519)
 }
 
+pub fn is_zero_width_cp(cp: i64) -> bool {
+  cp == 65039 || cp == 65038 || cp == 8205 || cp == 8204 || cp == 8203 || cp == 65279
+}
+
+pub fn is_emoji_cp(cp: i64) -> bool {
+  (cp >= 126976 && cp <= 131071)
+    || (cp >= 9728 && cp <= 10175)
+    || (cp >= 8960 && cp <= 9215)
+    || (cp >= 11008 && cp <= 11263)
+    || cp == 169 || cp == 174 || cp == 8482
+}
+
 pub fn is_rtl_neutral(cp: i64) -> bool {
   cp == ' ' || cp == '-' || cp == ',' || cp == '.' || cp == ':' || cp == ';'
     || cp == '!' || cp == '?' || cp == '\'' || cp == '"' || cp == '/'
@@ -66,39 +78,49 @@ pub fn hebrew_adv256(cp: i64) -> i64 {
 }
 
 pub fn glyph_px(cp: i64, size: i64, style: i64) -[Mem]-> i64 {
-  let g_idx = codepoint_to_atlas(cp);
-  if mem_load(STD_FONT_METRICS_FLAG_WORD) == 1 && g_idx >= 0 && g_idx < STD_FONT_ATLAS_SLOTS {
-    let st = clamp_i64(style, 0, 2);
-    let adv256 = mem_load(STD_FONT_METRICS_TABLE_WORD + st * STD_FONT_ATLAS_SLOTS + g_idx);
-    (size * adv256 + 128) / 256
-  } else if cp < 32 {
+  if is_zero_width_cp(cp) {
     0
-  } else if is_cjk_cp(cp) {
-    (size * 98 + 50) / 100
-  } else if cp >= 1424 && cp <= 1535 {
-    if style == 2 {
+  } else {
+    let g_idx = codepoint_to_atlas(cp);
+    if mem_load(STD_FONT_METRICS_FLAG_WORD) == 1 && g_idx >= 0 && g_idx < STD_FONT_ATLAS_SLOTS {
+      let st = clamp_i64(style, 0, 2);
+      let adv256 = mem_load(STD_FONT_METRICS_TABLE_WORD + st * STD_FONT_ATLAS_SLOTS + g_idx);
+      (size * adv256 + 128) / 256
+    } else if cp < 32 {
+      0
+    } else if is_emoji_cp(cp) {
+      (size * 108 + 50) / 100
+    } else if is_cjk_cp(cp) {
+      (size * 98 + 50) / 100
+    } else if cp >= 1424 && cp <= 1535 {
+      if style == 2 {
+        (size * 154 + 128) / 256
+      } else {
+        (size * hebrew_adv256(cp) + 128) / 256
+      }
+    } else if style == 2 {
       (size * 154 + 128) / 256
     } else {
-      (size * hebrew_adv256(cp) + 128) / 256
+      (size * 148 + 128) / 256
     }
-  } else if style == 2 {
-    (size * 154 + 128) / 256
-  } else {
-    (size * 148 + 128) / 256
   }
 }
 
 pub fn ui_glyph(x: i64, y: i64, cp: i64, size: i64, style: i64, rgba: i64, clip: i64) -[Mem]-> i64 {
-  let adv = glyph_px(cp, size, style);
-  let g_idx = codepoint_to_atlas(cp);
-  let st = clamp_i64(style, 0, 2);
-  if g_idx > 0 {
-    push_prim(x, y, size, size, 1 | ((g_idx & 255) << 4) | ((st & 3) << 12), rgba, 0, clip);
-  } else if g_idx < 0 && cp > 32 && cp <= 1114111 {
-    // Dynamic Unicode glyph: raw_idx = 255 sentinel, w3 = Unicode codepoint.
-    push_prim(x, y, size, cp, 1 | (255 << 4) | ((st & 3) << 12), rgba, 0, clip);
+  if is_zero_width_cp(cp) {
+    0
+  } else {
+    let adv = glyph_px(cp, size, style);
+    let g_idx = codepoint_to_atlas(cp);
+    let st = clamp_i64(style, 0, 2);
+    if g_idx > 0 {
+      push_prim(x, y, size, size, 1 | ((g_idx & 255) << 4) | ((st & 3) << 12), rgba, 0, clip);
+    } else if g_idx < 0 && cp > 32 && cp <= 1114111 {
+      // Dynamic Unicode glyph: raw_idx = 255 sentinel, w3 = Unicode codepoint.
+      push_prim(x, y, size, cp, 1 | (255 << 4) | ((st & 3) << 12), rgba, 0, clip);
+    }
+    adv
   }
-  adv
 }
 
 pub fn ui_text_width(s: str, size: i64, style: i64) -[Mem]-> i64 {

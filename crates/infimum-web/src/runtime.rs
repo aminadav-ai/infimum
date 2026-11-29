@@ -157,6 +157,9 @@ pub struct FrameOutput {
     /// Event-driven wakeup request from `SYS_NEXT_WAKEUP_MS_WORD`:
     /// `-1` = legacy 60fps loop, `0` = sleep until next input/event, `N > 0` = wake in `N` ms.
     pub next_wakeup_ms: i64,
+    /// Close-guard handshake from `SYS_CLOSE_GUARD_WORD`:
+    /// `0` = allow immediate close, `1` = intercept close & send CloseRequest, `2` = confirmed exit.
+    pub close_guard_mode: i64,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -462,6 +465,17 @@ impl CapsuleRuntime {
         }
     }
 
+    /// Read `SYS_CLOSE_GUARD_WORD` directly from capsule linear memory.
+    pub fn read_close_guard_mode(&self) -> i64 {
+        let mem_bytes = self.memory.data(&self.store);
+        let off = (crate::browser_abi::SYS_CLOSE_GUARD_WORD as usize) * 4;
+        if off + 4 <= mem_bytes.len() {
+            i32::from_le_bytes(mem_bytes[off..off + 4].try_into().unwrap()) as i64
+        } else {
+            0
+        }
+    }
+
     /// Ask capsule to write selected text into the clipboard mailbox and return it as UTF-8.
     pub fn copy_text(&mut self) -> Option<String> {
         let hook = self.get_copy_text.clone()?;
@@ -548,6 +562,12 @@ impl CapsuleRuntime {
         } else {
             -1
         };
+        let close_guard_mode = if self.input_byte_offset + 28 <= mem_bytes.len() {
+            let off = self.input_byte_offset + 24;
+            i32::from_le_bytes(mem_bytes[off..off + 4].try_into().unwrap()) as i64
+        } else {
+            0
+        };
 
         let mut clips = [ClipRect {
             x0: 0.0,
@@ -608,6 +628,7 @@ impl CapsuleRuntime {
             fuel_consumed,
             mesh3d,
             next_wakeup_ms,
+            close_guard_mode,
         })
     }
 }
@@ -755,7 +776,7 @@ mod tests {
             (
                 "SYS_INPUT",
                 abi::SYS_INPUT_BASE_WORD,
-                abi::SYS_NEXT_WAKEUP_MS_WORD + 1,
+                abi::SYS_CLOSE_GUARD_WORD + 1,
             ),
             (
                 "SYS_FONT_METRICS",

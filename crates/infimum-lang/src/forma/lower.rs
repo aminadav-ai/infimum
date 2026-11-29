@@ -2208,9 +2208,31 @@ pub fn forma_runtime_helpers_with_text(cp_atlas_fn: &str, glyph_px_fn: &str) -> 
     };
 
     // Helper: emit a single atlas glyph primitive at (gx, gy).
-    let emit_glyph_stmts = |gx: Expr, gy: Expr, g_idx: Expr| -> Vec<Stmt> {
+    let emit_glyph_stmts = |gx: Expr, gy: Expr, g_idx: Expr, cp_expr: Expr| -> Vec<Stmt> {
+        let not_zw = bin(
+            BinOp::And,
+            bin(BinOp::Gt, cp_expr.clone(), Expr::IntLit(32)),
+            bin(
+                BinOp::And,
+                bin(BinOp::Ne, cp_expr.clone(), Expr::IntLit(65039)),
+                bin(
+                    BinOp::And,
+                    bin(BinOp::Ne, cp_expr.clone(), Expr::IntLit(65038)),
+                    bin(
+                        BinOp::And,
+                        bin(BinOp::Ne, cp_expr.clone(), Expr::IntLit(8205)),
+                        bin(
+                            BinOp::And,
+                            bin(BinOp::Ne, cp_expr.clone(), Expr::IntLit(8204)),
+                            bin(BinOp::Ne, cp_expr.clone(), Expr::IntLit(8203)),
+                        ),
+                    ),
+                ),
+            ),
+        );
+        let can_draw = bin(BinOp::Or, bin(BinOp::Gt, g_idx.clone(), Expr::IntLit(0)), not_zw);
         vec![Stmt::Expr(if_unit(
-            bin(BinOp::Gt, g_idx.clone(), Expr::IntLit(0)),
+            can_draw,
             vec![
                 Stmt::Let {
                     name: "idx".to_string(),
@@ -2222,6 +2244,26 @@ pub fn forma_runtime_helpers_with_text(cp_atlas_fn: &str, glyph_px_fn: &str) -> 
                     bin(BinOp::Lt, var("idx"), Expr::IntLit(80_000)),
                     vec![
                         Stmt::Let {
+                            name: "raw_g".to_string(),
+                            mutable: false,
+                            ty: None,
+                            value: Expr::If {
+                                cond: Box::new(bin(BinOp::Gt, g_idx.clone(), Expr::IntLit(0))),
+                                then_branch: Box::new(bin(BinOp::BitAnd, g_idx.clone(), Expr::IntLit(255))),
+                                else_branch: Box::new(Expr::IntLit(255)),
+                            },
+                        },
+                        Stmt::Let {
+                            name: "w3_val".to_string(),
+                            mutable: false,
+                            ty: None,
+                            value: Expr::If {
+                                cond: Box::new(bin(BinOp::Gt, g_idx, Expr::IntLit(0))),
+                                then_branch: Box::new(var("sz")),
+                                else_branch: Box::new(cp_expr),
+                            },
+                        },
+                        Stmt::Let {
                             name: "pmeta".to_string(),
                             mutable: false,
                             ty: None,
@@ -2232,7 +2274,7 @@ pub fn forma_runtime_helpers_with_text(cp_atlas_fn: &str, glyph_px_fn: &str) -> 
                                     Expr::IntLit(1),
                                     bin(
                                         BinOp::Shl,
-                                        bin(BinOp::BitAnd, g_idx, Expr::IntLit(255)),
+                                        var("raw_g"),
                                         Expr::IntLit(4),
                                     ),
                                 ),
@@ -2256,7 +2298,7 @@ pub fn forma_runtime_helpers_with_text(cp_atlas_fn: &str, glyph_px_fn: &str) -> 
                         mem_store_stmt(var("b"), gx),
                         mem_store_stmt(bin(BinOp::Add, var("b"), Expr::IntLit(1)), gy),
                         mem_store_stmt(bin(BinOp::Add, var("b"), Expr::IntLit(2)), var("sz")),
-                        mem_store_stmt(bin(BinOp::Add, var("b"), Expr::IntLit(3)), var("sz")),
+                        mem_store_stmt(bin(BinOp::Add, var("b"), Expr::IntLit(3)), var("w3_val")),
                         mem_store_stmt(bin(BinOp::Add, var("b"), Expr::IntLit(4)), var("pmeta")),
                         mem_store_stmt(bin(BinOp::Add, var("b"), Expr::IntLit(5)), var("col")),
                         mem_store_stmt(bin(BinOp::Add, var("b"), Expr::IntLit(6)), Expr::IntLit(0)),
@@ -2577,6 +2619,7 @@ pub fn forma_runtime_helpers_with_text(cp_atlas_fn: &str, glyph_px_fn: &str) -> 
                                         var("cx"),
                                         var("cy"),
                                         var("g_idx"),
+                                        var("cp"),
                                     ));
                                     draw_body.push(Stmt::Assign {
                                         name: "cx".to_string(),
@@ -2639,7 +2682,7 @@ pub fn forma_runtime_helpers_with_text(cp_atlas_fn: &str, glyph_px_fn: &str) -> 
                             ),
                             max_iters: 3,
                             body: {
-                                let mut db = emit_glyph_stmts(var("cx"), var("cy"), var("dot_g"));
+                                let mut db = emit_glyph_stmts(var("cx"), var("cy"), var("dot_g"), Expr::IntLit(46));
                                 db.push(Stmt::Assign {
                                     name: "cx".to_string(),
                                     value: bin(BinOp::Add, var("cx"), var("dot_adv")),

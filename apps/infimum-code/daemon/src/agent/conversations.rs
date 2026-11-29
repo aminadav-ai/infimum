@@ -6,7 +6,10 @@ use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{
+    atomic::{AtomicI32, Ordering},
+    Mutex, OnceLock,
+};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::timeline::TimelineSnapshot;
@@ -19,6 +22,8 @@ pub struct AttachedImage {
     pub width: u32,
     #[allow(dead_code)]
     pub height: u32,
+    #[allow(dead_code)]
+    pub name: String,
 }
 
 pub(super) const MAX_ATTACHED_IMAGES: usize = 6;
@@ -186,7 +191,138 @@ pub fn detect_system_lang_id() -> i32 {
     0
 }
 
-pub fn load_native_settings() -> Option<NativeSettings> {
+fn active_lang_cell() -> &'static AtomicI32 {
+    static LANG: OnceLock<AtomicI32> = OnceLock::new();
+    LANG.get_or_init(|| {
+        let init = load_native_settings_raw()
+            .map(|s| s.lang_id)
+            .unwrap_or_else(detect_system_lang_id);
+        AtomicI32::new(init.clamp(0, 2))
+    })
+}
+
+pub fn current_lang_id() -> i32 {
+    active_lang_cell().load(Ordering::Relaxed).clamp(0, 2)
+}
+
+pub fn localized_new_chat_title(lang_id: i32) -> &'static str {
+    match lang_id {
+        1 => "Новый диалог",
+        2 => "新对话",
+        _ => "New Chat",
+    }
+}
+
+pub fn localized_default_attach_prompt(lang_id: i32) -> &'static str {
+    match lang_id {
+        1 => "Проанализируй прикреплённые файлы.",
+        2 => "请分析附加的文件。",
+        _ => "Analyze the attached file(s).",
+    }
+}
+
+pub fn localized_no_workspace_reply(lang_id: i32) -> &'static str {
+    match lang_id {
+        1 => "Рабочая папка не выбрана или не добавлена в белый список.\nНажмите **+** рядом с «ПРОЕКТЫ» слева, чтобы выбрать папку — агент имеет доступ строго внутри неё.",
+        2 => "未选择工作区文件夹或该文件夹不在白名单中。\n点击左侧「项目」旁的 **+** 添加文件夹——智能体严格在所选文件夹沙盒内运行。",
+        _ => "No workspace folder is selected or whitelisted.\nClick **+** next to PROJECTS on the left to add a folder — the agent is sandboxed strictly inside it.",
+    }
+}
+
+pub fn decode_base64_simple(input: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity((input.len() * 3) / 4);
+    let mut acc: u32 = 0;
+    let mut bits: u32 = 0;
+    for b in input.bytes() {
+        let val = match b {
+            b'A'..=b'Z' => (b - b'A') as u32,
+            b'a'..=b'z' => (b - b'a' + 26) as u32,
+            b'0'..=b'9' => (b - b'0' + 52) as u32,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\n' | b'\r' | b' ' | b'\t' => continue,
+            _ => return None,
+        };
+        acc = (acc << 6) | val;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((acc >> bits) & 0xFF) as u8);
+        }
+    }
+    Some(out)
+}
+
+/// Convert an attached image/document/code file into a Gemini `part` JSON value.
+pub fn attachment_to_gemini_part(im: &AttachedImage) -> Option<Value> {
+    if im.mime_type.is_empty() || im.data.is_empty() {
+        return None;
+    }
+    if im.mime_type.starts_with("image/")
+        || im.mime_type == "application/pdf"
+        || im.mime_type.starts_with("audio/")
+    {
+        return Some(json!({
+            "inlineData": {
+                "mimeType": im.mime_type,
+                "data": im.data
+            }
+        }));
+    }
+    Some(json!({ "text": format_non_image_attachment_text(im) }))
+}
+
+/// Convert an attached image/document/code file into an OpenAI-compatible content part JSON value.
+pub fn attachment_to_openai_part(im: &AttachedImage) -> Option<Value> {
+    if im.mime_type.is_empty() || im.data.is_empty() {
+        return None;
+    }
+    if im.mime_type.starts_with("image/") {
+        return Some(json!({
+            "type": "image_url",
+            "image_url": { "url": format!("data:{};base64,{}", im.mime_type, im.data) }
+        }));
+    }
+    Some(json!({
+        "type": "text",
+        "text": format_non_image_attachment_text(im)
+    }))
+}
+
+fn format_non_image_attachment_text(im: &AttachedImage) -> String {
+    let label = if im.name.trim().is_empty() {
+        "attachment"
+    } else {
+        im.name.trim()
+    };
+    if let Some(bytes) = decode_base64_simple(&im.data) {
+        let total_bytes = bytes.len();
+        if total_bytes <= 512 * 1024 {
+            if let Ok(text) = std::str::from_utf8(&bytes) {
+                let truncated = if text.len() > 160_000 {
+                    let mut end = 160_000;
+                    while !text.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    format!("{}\n...[truncated {} bytes]", &text[..end], total_bytes - end)
+                } else {
+                    text.to_string()
+                };
+                return format!(
+                    "--- Attached file: {label} ({}, {total_bytes} bytes) ---\n{truncated}\n--- End of attached file ---",
+                    im.mime_type
+                );
+            }
+        }
+        return format!(
+            "[Attached binary file: {label} ({}, {total_bytes} bytes)]",
+            im.mime_type
+        );
+    }
+    format!("[Attached file: {label} ({})]", im.mime_type)
+}
+
+fn load_native_settings_raw() -> Option<NativeSettings> {
     let p = native_settings_path()?;
     let raw = fs::read_to_string(&p).ok()?;
     let v = serde_json::from_str::<Value>(&raw).ok()?;
@@ -197,7 +333,14 @@ pub fn load_native_settings() -> Option<NativeSettings> {
     Some(s)
 }
 
+pub fn load_native_settings() -> Option<NativeSettings> {
+    let s = load_native_settings_raw()?;
+    active_lang_cell().store(s.lang_id.clamp(0, 2), Ordering::Relaxed);
+    Some(s)
+}
+
 pub fn save_native_settings(s: NativeSettings) -> bool {
+    active_lang_cell().store(s.lang_id.clamp(0, 2), Ordering::Relaxed);
     let Some(p) = native_settings_path() else {
         return false;
     };
@@ -209,21 +352,28 @@ pub fn save_native_settings(s: NativeSettings) -> bool {
 }
 
 pub fn active_conv_header() -> String {
+    let lang = current_lang_id();
     if let Ok(g) = active_conv_cell().lock() {
         let proj = if g.project.trim().is_empty() {
             "infimum-code"
         } else {
             g.project.trim()
         };
-        let title = if g.title.trim().is_empty() {
-            "Новый диалог"
+        let t = g.title.trim();
+        let is_default_title = t.is_empty()
+            || t == "Новый диалог"
+            || t == "New Chat"
+            || t == "新对话"
+            || t == "Автономный диалог Gemini 4";
+        let title = if is_default_title {
+            localized_new_chat_title(lang)
         } else {
-            g.title.trim()
+            t
         };
         let clean_title: String = title.replace('\n', " ").chars().take(60).collect();
         format!("{proj} / {clean_title}")
     } else {
-        "infimum-code.ifw / Автономный диалог Gemini 4".to_string()
+        format!("infimum-code.ifw / {}", localized_new_chat_title(lang))
     }
 }
 
@@ -333,12 +483,14 @@ pub fn load_conversation_from_path(path: &Path) -> Option<Vec<LoadedConvEntry>> 
                 for im in iarr.iter().take(MAX_ATTACHED_IMAGES) {
                     let mime = im.get("mime_type").and_then(|v| v.as_str()).unwrap_or("");
                     let data = im.get("data").and_then(|v| v.as_str()).unwrap_or("");
+                    let name = im.get("name").and_then(|v| v.as_str()).unwrap_or("");
                     if !mime.is_empty() && !data.is_empty() {
                         imgs.push(AttachedImage {
                             mime_type: mime.to_string(),
                             data: data.to_string(),
                             width: 0,
                             height: 0,
+                            name: name.to_string(),
                         });
                     }
                 }
@@ -356,7 +508,11 @@ pub fn load_conversation_from_path(path: &Path) -> Option<Vec<LoadedConvEntry>> 
             let display_txt = if imgs.is_empty() {
                 txt.to_string()
             } else if txt.is_empty() {
-                format!("[Прикреплено изображений: {}]", imgs.len())
+                match current_lang_id() {
+                    1 => format!("[Прикреплено файлов: {}]", imgs.len()),
+                    2 => format!("[已附加文件: {}]", imgs.len()),
+                    _ => format!("[Attached files: {}]", imgs.len()),
+                }
             } else {
                 txt.to_string()
             };
@@ -453,6 +609,7 @@ pub fn save_active_conversation() {
                             json!({
                                 "mime_type": im.mime_type,
                                 "data": im.data,
+                                "name": im.name,
                             })
                         })
                         .collect();

@@ -280,6 +280,9 @@ struct InfimumWebApp {
     wheel_dy: i32,
     scroll_vel: f32,
     dirty_frames: u8,
+    last_wheel_at: Option<Instant>,
+    wheel_streak: f32,
+    last_wheel_sign: f32,
     start_instant: Instant,
     last_redraw: Instant,
     next_wakeup_ms: i64,
@@ -433,10 +436,15 @@ impl ApplicationHandler for InfimumWebApp {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => {
-                // Explicitly destroy wgpu surface & device before releasing the Wayland window.
-                self.gpu = None;
-                self.window = None;
-                event_loop.exit();
+                if self.runtime.read_close_guard_mode() == 1 {
+                    self.key_queue.push_back((0, KeySpecial::CloseRequest as i32));
+                    self.mark_dirty_and_redraw(4);
+                } else {
+                    // Explicitly destroy wgpu surface & device before releasing the Wayland window.
+                    self.gpu = None;
+                    self.window = None;
+                    event_loop.exit();
+                }
             }
             WindowEvent::Focused(focused) => {
                 self.window_focused = focused;
@@ -508,21 +516,38 @@ impl ApplicationHandler for InfimumWebApp {
             WindowEvent::MouseWheel { delta, .. } => {
                 match delta {
                     MouseScrollDelta::LineDelta(_, y) => {
-                        let impulse = -y * 12.0;
+                        // Adaptive scroll: single slow notch = precise ~48px; rapid consecutive notches accelerate smoothly.
+                        let now = Instant::now();
+                        let sign = y.signum();
+                        let fast_repeat = self
+                            .last_wheel_at
+                            .map(|t| now.duration_since(t) < Duration::from_millis(165))
+                            .unwrap_or(false)
+                            && sign != 0.0
+                            && sign == self.last_wheel_sign;
+                        if fast_repeat {
+                            self.wheel_streak = (self.wheel_streak + 1.0).min(12.0);
+                        } else {
+                            self.wheel_streak = 0.0;
+                        }
+                        self.last_wheel_at = Some(now);
+                        self.last_wheel_sign = sign;
+                        let accel = 1.0 + self.wheel_streak * 0.48;
+                        let impulse = (-y * 12.0 * accel).clamp(-220.0, 220.0);
                         if impulse * self.scroll_vel < 0.0 {
                             self.scroll_vel = 0.0;
                         }
-                        self.scroll_vel = (self.scroll_vel + impulse).clamp(-110.0, 110.0);
+                        self.scroll_vel = (self.scroll_vel + impulse).clamp(-480.0, 480.0);
                     }
                     MouseScrollDelta::PixelDelta(pos) => {
                         let dy = -(pos.y as f32) * 0.50;
-                        let direct = dy.round().clamp(-80.0, 80.0) as i32;
+                        let direct = dy.round().clamp(-140.0, 140.0) as i32;
                         self.wheel_dy = self.wheel_dy.saturating_add(direct);
                         let impulse = dy * 0.15;
                         if impulse * self.scroll_vel < 0.0 {
                             self.scroll_vel = 0.0;
                         }
-                        self.scroll_vel = (self.scroll_vel + impulse).clamp(-90.0, 90.0);
+                        self.scroll_vel = (self.scroll_vel + impulse).clamp(-180.0, 180.0);
                     }
                 }
                 self.dirty_frames = self.dirty_frames.max(4);
@@ -534,10 +559,8 @@ impl ApplicationHandler for InfimumWebApp {
                 self.modifiers = mods.state();
             }
             WindowEvent::DroppedFile(path) => {
-                if clipboard::is_supported_image_ext(&path) {
-                    if let Some(img) = clipboard::load_image_file(&path) {
-                        self.attach_pasted_image(img);
-                    }
+                if let Some(att) = clipboard::load_attachment_file(&path) {
+                    self.attach_pasted_image(att);
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
@@ -885,6 +908,7 @@ impl ApplicationHandler for InfimumWebApp {
             }
             WindowEvent::RedrawRequested => {
                 let now_ms = self.now_ms();
+                let mut confirmed_exit = false;
                 if let (Some(gpu), Some(win)) = (&mut self.gpu, &self.window) {
                     self.runtime.set_host_time_ms(now_ms);
                     // Drain buffered typing & navigation keys instantaneously before rendering.
@@ -961,7 +985,12 @@ impl ApplicationHandler for InfimumWebApp {
 
                     if self.scroll_vel.abs() >= 0.4 {
                         self.wheel_dy = self.wheel_dy.saturating_add(self.scroll_vel.round() as i32);
-                        self.scroll_vel *= 0.76;
+                        let decay = if self.scroll_vel.abs() > 45.0 {
+                            0.82
+                        } else {
+                            0.74
+                        };
+                        self.scroll_vel *= decay;
                         if self.scroll_vel.abs() < 0.4 {
                             self.scroll_vel = 0.0;
                         }
@@ -1029,7 +1058,7 @@ impl ApplicationHandler for InfimumWebApp {
                                 }
                                 Ok(HostAction::PickImage) => {
                                     for path in clipboard::pick_image_files_dialog() {
-                                        if let Some(img) = clipboard::load_image_file(&path) {
+                                        if let Some(img) = clipboard::load_attachment_file(&path) {
                                             attach_image_to_session(gpu, &mut self.runtime, img);
                                         }
                                     }
@@ -1116,6 +1145,9 @@ impl ApplicationHandler for InfimumWebApp {
                             win.set_cursor(icon);
 
                             self.next_wakeup_ms = frame.next_wakeup_ms;
+                            if frame.close_guard_mode == 2 {
+                                confirmed_exit = true;
+                            }
 
                             if let Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) =
                                 gpu.render(
@@ -1136,6 +1168,11 @@ impl ApplicationHandler for InfimumWebApp {
                     if self.is_3d_app || self.pointer_locked || self.next_wakeup_ms < 0 {
                         win.request_redraw();
                     }
+                }
+                if confirmed_exit {
+                    self.gpu = None;
+                    self.window = None;
+                    event_loop.exit();
                 }
             }
             _ => {}
@@ -1371,6 +1408,9 @@ fn main() {
         wheel_dy: 0,
         scroll_vel: 0.0,
         dirty_frames: 4,
+        last_wheel_at: None,
+        wheel_streak: 0.0,
+        last_wheel_sign: 0.0,
         start_instant: Instant::now(),
         last_redraw: Instant::now(),
         next_wakeup_ms: -1,

@@ -585,9 +585,10 @@ pub fn dispatch_host_call(
             let Ok(bytes) = fetch_http_bytes(url, auth) else {
                 return 0;
             };
-            let Some((w, h, rgba)) = decode_png_to_rgba(&bytes) else {
-                return 0;
-            };
+            let (w, h, rgba) = decode_png_to_rgba(&bytes).unwrap_or_else(|| {
+                let badge = crate::clipboard::guess_badge_from_bytes(&bytes);
+                crate::clipboard::render_file_badge_rgba(badge, "")
+            });
             if let Ok(mut q) = gpu_image_cmd_queue().lock() {
                 q.push(GpuImageCmd::Add(w, h, rgba));
             }
@@ -620,6 +621,7 @@ pub fn dispatch_host_call(
                 "mime": img.mime_type,
                 "w": img.width,
                 "h": img.height,
+                "name": img.file_name,
             })
             .to_string();
             let status = match perform_http_request("POST", url, auth, "application/json", &payload)

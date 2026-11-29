@@ -1,7 +1,8 @@
 //! Native 1-Draw-Call `wgpu` SDF & HiDPI Unicode Renderer.
 
 use crate::atlas::{
-    DynamicGlyphCache, GlyphAtlas, ATLAS_CELL_PX, ATLAS_COLS, STATIC_ATLAS_ROWS,
+    DynamicGlyphCache, GlyphAtlas, ResolvedGlyph, ATLAS_CELL_PX, ATLAS_COLS, COLOR_ATLAS_HEIGHT,
+    COLOR_ATLAS_WIDTH, STATIC_ATLAS_ROWS,
 };
 use crate::runtime::{ClipRect, GpuPrim, Mesh3DScene, MeshVertex3D, PointLight3D};
 use bytemuck::{Pod, Zeroable};
@@ -155,6 +156,8 @@ pub struct GpuRenderer {
     atlas_tex: wgpu::Texture,
     atlas_view: wgpu::TextureView,
     atlas_sampler: wgpu::Sampler,
+    color_atlas_tex: wgpu::Texture,
+    color_atlas_view: wgpu::TextureView,
     atlas_cache: DynamicGlyphCache,
     resolved_prims: Vec<GpuPrim>,
     bind_group: wgpu::BindGroup,
@@ -361,6 +364,21 @@ impl GpuRenderer {
         );
         let atlas_cache = DynamicGlyphCache::new(ATLAS_COLS, dyn_rows);
         let atlas_view = atlas_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let color_atlas_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("infimum-color-emoji-atlas"),
+            size: wgpu::Extent3d {
+                width: COLOR_ATLAS_WIDTH,
+                height: COLOR_ATLAS_HEIGHT,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let color_atlas_view = color_atlas_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let atlas_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("infimum-atlas-sampler"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -423,6 +441,16 @@ impl GpuRenderer {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
 
@@ -434,6 +462,7 @@ impl GpuRenderer {
             &atlas_view,
             &atlas_sampler,
             &placeholder_img,
+            &color_atlas_view,
         );
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -827,6 +856,8 @@ impl GpuRenderer {
             atlas_tex,
             atlas_view,
             atlas_sampler,
+            color_atlas_tex,
+            color_atlas_view,
             atlas_cache,
             resolved_prims: Vec::new(),
             bind_group,
@@ -962,6 +993,7 @@ impl GpuRenderer {
         atlas_view: &wgpu::TextureView,
         atlas_sampler: &wgpu::Sampler,
         img_view: &wgpu::TextureView,
+        color_atlas_view: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("infimum-bg"),
@@ -983,6 +1015,10 @@ impl GpuRenderer {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(img_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(color_atlas_view),
+                },
             ],
         })
     }
@@ -998,6 +1034,7 @@ impl GpuRenderer {
                 &self.atlas_view,
                 &self.atlas_sampler,
                 &img_view,
+                &self.color_atlas_view,
             );
             return;
         }
@@ -1081,6 +1118,7 @@ impl GpuRenderer {
             &self.atlas_view,
             &self.atlas_sampler,
             &img_view,
+            &self.color_atlas_view,
         );
     }
 
@@ -1425,29 +1463,60 @@ impl GpuRenderer {
                 if (pmeta & 0xF) == 1 && ((pmeta >> 4) & 0xFF) == 255 {
                     let cp = p.w3 as u32;
                     let style = ((pmeta >> 12) & 3).min(2) as u8;
-                    let (slot, tile_opt) = self.atlas_cache.resolve(cp, style);
-                    if let Some((tx, ty, tile)) = tile_opt {
-                        self.queue.write_texture(
-                            wgpu::TexelCopyTextureInfo {
-                                texture: &self.atlas_tex,
-                                mip_level: 0,
-                                origin: wgpu::Origin3d { x: tx, y: ty, z: 0 },
-                                aspect: wgpu::TextureAspect::All,
-                            },
-                            &tile,
-                            wgpu::TexelCopyBufferLayout {
-                                offset: 0,
-                                bytes_per_row: Some(ATLAS_CELL_PX),
-                                rows_per_image: Some(ATLAS_CELL_PX),
-                            },
-                            wgpu::Extent3d {
-                                width: ATLAS_CELL_PX,
-                                height: ATLAS_CELL_PX,
-                                depth_or_array_layers: 1,
-                            },
-                        );
+                    match self.atlas_cache.resolve(cp, style) {
+                        ResolvedGlyph::Mono { slot, upload } => {
+                            if let Some((tx, ty, tile)) = upload {
+                                self.queue.write_texture(
+                                    wgpu::TexelCopyTextureInfo {
+                                        texture: &self.atlas_tex,
+                                        mip_level: 0,
+                                        origin: wgpu::Origin3d { x: tx, y: ty, z: 0 },
+                                        aspect: wgpu::TextureAspect::All,
+                                    },
+                                    tile.as_slice(),
+                                    wgpu::TexelCopyBufferLayout {
+                                        offset: 0,
+                                        bytes_per_row: Some(ATLAS_CELL_PX),
+                                        rows_per_image: Some(ATLAS_CELL_PX),
+                                    },
+                                    wgpu::Extent3d {
+                                        width: ATLAS_CELL_PX,
+                                        height: ATLAS_CELL_PX,
+                                        depth_or_array_layers: 1,
+                                    },
+                                );
+                            }
+                            p.meta = 1 | ((style as u32) << 12) | (1 << 14) | ((slot & 2047) << 15);
+                        }
+                        ResolvedGlyph::Color { slot, upload } => {
+                            if let Some((tx, ty, rgba)) = upload {
+                                self.queue.write_texture(
+                                    wgpu::TexelCopyTextureInfo {
+                                        texture: &self.color_atlas_tex,
+                                        mip_level: 0,
+                                        origin: wgpu::Origin3d { x: tx, y: ty, z: 0 },
+                                        aspect: wgpu::TextureAspect::All,
+                                    },
+                                    &rgba,
+                                    wgpu::TexelCopyBufferLayout {
+                                        offset: 0,
+                                        bytes_per_row: Some(ATLAS_CELL_PX * 4),
+                                        rows_per_image: Some(ATLAS_CELL_PX),
+                                    },
+                                    wgpu::Extent3d {
+                                        width: ATLAS_CELL_PX,
+                                        height: ATLAS_CELL_PX,
+                                        depth_or_array_layers: 1,
+                                    },
+                                );
+                            }
+                            p.meta = 1
+                                | ((style as u32) << 12)
+                                | (1 << 14)
+                                | (1 << 26)
+                                | ((slot & 255) << 15);
+                        }
                     }
-                    p.meta = 1 | ((style as u32) << 12) | (1 << 14) | ((slot & 2047) << 15);
                 }
             }
             &self.resolved_prims

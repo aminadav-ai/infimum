@@ -251,7 +251,15 @@ export fn ifw_on_fast_key(key_char: i64, key_special: i64) -[Mem]-> i64 {
 }
 
 fn handle_keyboard(key_char: i64, key_special: i64) -[Mem, Net]-> unit {
-  if StudioMem.approval_id > 0 {
+  if key_special == KeySpecial::CloseRequest {
+    if StudioMem.ai_running == 1 {
+      StudioMem.confirm_del_kind = 3;
+      StudioMem.frame_confirm_just_opened = 1;
+    } else {
+      StudioMem.close_confirmed = 1;
+      ui_set_close_guard(2);
+    }
+  } else if StudioMem.approval_id > 0 {
     if key_special == KeySpecial::Escape {
       daemon::approval_decide(StudioMem.approval_id, 0);
     }
@@ -524,6 +532,14 @@ export fn step_ui(
   modals::render_image_preview_modal(w, h, key_special);
   modals::render_context_menu(w, h, key_special);
   modals::render_approval_modal(w, h);
+
+  if StudioMem.close_confirmed == 1 {
+    ui_set_close_guard(2);
+  } else if StudioMem.ai_running == 1 {
+    ui_set_close_guard(1);
+  } else {
+    ui_set_close_guard(0);
+  }
 
   gfx_end_frame()
 }

@@ -41,6 +41,7 @@ pub const SYS_MOUSE_DY_WORD: i64 = 194;
 pub const SYS_POINTER_LOCK_WORD: i64 = 195;
 pub const SYS_TIME_MS_WORD: i64 = 196;
 pub const SYS_NEXT_WAKEUP_MS_WORD: i64 = 197;
+pub const SYS_CLOSE_GUARD_WORD: i64 = 198;
 pub const SYS_FONT_METRICS_FLAG_WORD: i64 = 256;
 pub const SYS_FONT_METRICS_TABLE_WORD: i64 = 257;
 pub const SYS_FONT_METRICS_BYTE_OFFSET: i64 = 1024;
@@ -56,6 +57,7 @@ pub const STD_MOUSE_DY_WORD: i64 = 194;
 pub const STD_POINTER_LOCK_WORD: i64 = 195;
 pub const STD_TIME_MS_WORD: i64 = 196;
 pub const STD_NEXT_WAKEUP_MS_WORD: i64 = 197;
+pub const STD_CLOSE_GUARD_WORD: i64 = 198;
 pub const KEY_W: i64 = 1;
 pub const KEY_A: i64 = 2;
 pub const KEY_S: i64 = 4;
@@ -186,6 +188,7 @@ pub enum KeySpecial {
     CtrlDelete = 41,
     CtrlZ = 42,
     CtrlY = 43,
+    CloseRequest = 44,
 }
 
 impl core::convert::TryFrom<i32> for KeySpecial {
@@ -229,6 +232,7 @@ impl core::convert::TryFrom<i32> for KeySpecial {
             41 => Ok(Self::CtrlDelete),
             42 => Ok(Self::CtrlZ),
             43 => Ok(Self::CtrlY),
+            44 => Ok(Self::CloseRequest),
             other => Err(other),
         }
     }

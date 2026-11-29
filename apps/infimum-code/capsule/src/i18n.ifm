@@ -61,9 +61,9 @@ pub fn tr_new_dialog_msg() -[Mem]-> str {
 
 pub fn tr_default_img_prompt() -[Mem]-> str {
   t3(
-    "[Image] Please analyze the attached image.",
-    "[Изображение] Проанализируй прикреплённое изображение.",
-    "[图片] 请分析附带的图片。"
+    "[Attachment] Please analyze the attached file(s).",
+    "[Вложение] Проанализируй прикреплённые файлы.",
+    "[附件] 请分析附加的文件。"
   )
 }
 
@@ -78,15 +78,15 @@ pub fn tr_daemon_offline_msg() -[Mem]-> str {
 pub fn tr_composer_placeholder(has_img: bool) -[Mem]-> str {
   if has_img {
     t3(
-      "Add a comment for the image or press Enter...",
-      "Добавьте комментарий к изображению или нажмите Enter...",
-      "为图片添加说明，或按 Enter 发送..."
+      "Add a comment for the attached file(s) or press Enter...",
+      "Добавьте комментарий к вложению или нажмите Enter...",
+      "为附件添加说明，或按 Enter 发送..."
     )
   } else {
     t3(
-      "Ask anything... (Enter to send, Shift+Enter newline, Ctrl+V image)",
-      "Спросите что угодно... (Enter — отправить, Shift+Enter — перенос, Ctrl+V — скриншот)",
-      "输入任何问题...（Enter 发送，Shift+Enter 换行，Ctrl+V 粘贴图片）"
+      "Ask anything... (Enter send, Shift+Enter newline, drop/attach files or Ctrl+V image)",
+      "Спросите что угодно... (Enter — отправить, Shift+Enter — перенос, файлы или Ctrl+V скриншот)",
+      "输入任何问题...（Enter 发送，Shift+Enter 换行，拖放/附加文件或 Ctrl+V 粘贴图片）"
     )
   }
 }

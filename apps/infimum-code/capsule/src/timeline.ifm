@@ -404,8 +404,8 @@ pub fn draw_timeline_card(
 
     // 2. Round badge ("Round X/Y")
     if has_blob {
-      let round_v = clamp_i64(hdr[1], 1, 99);
-      let max_r = clamp_i64(hdr[2], 1, 99);
+      let round_v = clamp_i64(hdr[1], 1, 9999);
+      let max_r = clamp_i64(hdr[2], 1, 9999);
       let rnd_lbl = t3("Round ", "Раунд ", "轮次 ");
       let step_txt_w = ui_text_width(rnd_lbl, sm_sz, 0) + ui_fmt_width("{round_v}/{max_r}", sm_sz, 0);
       let step_w = clamp_i64(step_txt_w + 18, 68, 220);
@@ -473,8 +473,8 @@ pub fn draw_timeline_card(
         let enc_st = clamp_i64(raw_st & 65535, 0, TL_MAX_STEPS);
         let hi_st = (raw_st >> 16) & 65535;
         let tot_st = if hi_st > enc_st { hi_st } else { enc_st };
-        let round_f = clamp_i64(hdr[1], 1, 99);
-        let max_rf = clamp_i64(hdr[2], 1, 99);
+        let round_f = clamp_i64(hdr[1], 1, 9999);
+        let max_rf = clamp_i64(hdr[2], 1, 9999);
         let mut fx = col_x + 28;
         fx += ui_text(fx, fy_t, t3("Activity: ", "Ход работы: ", "执行过程："), sm_sz, 1, col_text(th), ClipId::Feed);
         fx += ui_int(fx, fy_t, tot_st, sm_sz, 2, col_accent(), ClipId::Feed);

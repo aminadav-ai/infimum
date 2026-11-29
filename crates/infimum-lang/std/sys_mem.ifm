@@ -53,6 +53,8 @@ pub const SYS_POINTER_LOCK_WORD: i64 = 195;
 // Monotonic host clock in milliseconds (0..0x7FFF_FFFF) & event-driven wakeup request (-1 = legacy 60fps, 0 = wait forever, N > 0 = wake in N ms).
 pub const SYS_TIME_MS_WORD: i64 = 196;
 pub const SYS_NEXT_WAKEUP_MS_WORD: i64 = 197;
+// Close-guard handshake (0 = immediate close, 1 = intercept close & send KeySpecial::CloseRequest, 2 = capsule confirmed exit).
+pub const SYS_CLOSE_GUARD_WORD: i64 = 198;
 
 // --- Host-Uploaded TrueType Font Metrics (words 256..1023, byte offset 1024) ---
 pub const SYS_FONT_METRICS_FLAG_WORD: i64 = 256;

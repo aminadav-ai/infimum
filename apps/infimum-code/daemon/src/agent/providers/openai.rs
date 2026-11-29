@@ -12,8 +12,9 @@ use super::{
     stable_prompt_cache_key, write_private_temp_file, AgentResult,
 };
 use crate::agent::conversations::{
-    active_conv_cell, save_active_conversation, take_pending_images, AttachedImage, ConvMessage,
-    MAX_ATTACHED_IMAGES,
+    active_conv_cell, attachment_to_openai_part, current_lang_id, localized_default_attach_prompt,
+    localized_no_workspace_reply, save_active_conversation, take_pending_images, AttachedImage,
+    ConvMessage, MAX_ATTACHED_IMAGES,
 };
 use crate::agent::timeline::{
     reset_live_timeline, timeline_finalize, timeline_finish_step, timeline_push_step,
@@ -61,8 +62,9 @@ where
     reset_live_timeline(max_openai_steps as i64);
 
     let pending_imgs: Vec<AttachedImage> = take_pending_images();
+    let ui_lang = current_lang_id();
     let effective_prompt = if prompt.trim().is_empty() && !pending_imgs.is_empty() {
-        "Проанализируй прикреплённое изображение."
+        localized_default_attach_prompt(ui_lang)
     } else {
         prompt
     };
@@ -95,7 +97,7 @@ where
     save_active_conversation();
 
     let Some(proj_dir) = resolve_whitelisted_project(policy, &proj_name) else {
-        let reply = "Рабочая папка не выбрана или не добавлена в белый список.\nНажмите **+** рядом с «ПРОЕКТЫ» слева, чтобы выбрать папку — агент имеет доступ строго внутри неё.".to_string();
+        let reply = localized_no_workspace_reply(ui_lang).to_string();
         return AgentResult {
             elapsed_tenths: (t0.elapsed().as_millis() / 100) as i64,
             cost_milli_ils: 0,
@@ -126,11 +128,8 @@ where
         let mut img_parts: Vec<Value> = Vec::new();
         if role == "user" && idx >= img_win_start {
             for img in m.images.iter().take(MAX_ATTACHED_IMAGES) {
-                if !img.mime_type.is_empty() && !img.data.is_empty() {
-                    img_parts.push(json!({
-                        "type": "image_url",
-                        "image_url": { "url": format!("data:{};base64,{}", img.mime_type, img.data) }
-                    }));
+                if let Some(p) = attachment_to_openai_part(img) {
+                    img_parts.push(p);
                 }
             }
         }
@@ -146,11 +145,8 @@ where
 
     let mut cur_imgs: Vec<Value> = Vec::new();
     for img in pending_imgs.iter().take(MAX_ATTACHED_IMAGES) {
-        if !img.mime_type.is_empty() && !img.data.is_empty() {
-            cur_imgs.push(json!({
-                "type": "image_url",
-                "image_url": { "url": format!("data:{};base64,{}", img.mime_type, img.data) }
-            }));
+        if let Some(p) = attachment_to_openai_part(img) {
+            cur_imgs.push(p);
         }
     }
     if !cur_imgs.is_empty() {

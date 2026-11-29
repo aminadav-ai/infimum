@@ -1740,11 +1740,17 @@ pub fn handle_request(
                 .to_string();
             let width = body_json.get("w").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
             let height = body_json.get("h").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let name = body_json
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             let added = agent::add_pending_image(agent::AttachedImage {
                 mime_type: mime,
                 data: data.to_string(),
                 width,
                 height,
+                name,
             });
             let count = agent::pending_images_meta().len();
             (
