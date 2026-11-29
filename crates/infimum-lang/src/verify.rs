@@ -4,12 +4,12 @@ use crate::diag::{InfimumDiagnostic, Span};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 #[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub const PROOF_CACHE_SCHEMA_VERSION: &str = "infimum-z3-v7";
 
@@ -2684,7 +2684,7 @@ pub(crate) fn find_z3_binary() -> Result<PathBuf, InfimumDiagnostic> {
 
 pub(crate) fn run_z3(z3_bin: &PathBuf, script: &str) -> Result<String, InfimumDiagnostic> {
     let mut child = Command::new(z3_bin)
-        .args(["-smt2", "-in", "-t:3000"])
+        .args(["-smt2", "-in", "-t:3000", "-T:15"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -2699,21 +2699,73 @@ pub(crate) fn run_z3(z3_bin: &PathBuf, script: &str) -> Result<String, InfimumDi
             )
         })?;
 
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(script.as_bytes());
+    // Write stdin and drain stdout/stderr concurrently to avoid POSIX 64 KiB pipe deadlocks
+    // on large SMT2 scripts (e.g. complex Forma UI functions).
+    let stdin_bytes = script.as_bytes().to_vec();
+    let stdin_handle = child.stdin.take().map(|mut stdin| {
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&stdin_bytes);
+        })
+    });
+    let stdout_handle = child.stdout.take().map(|mut stdout| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = stdout.read_to_end(&mut buf);
+            buf
+        })
+    });
+    let stderr_handle = child.stderr.take().map(|mut stderr| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = stderr.read_to_end(&mut buf);
+            buf
+        })
+    });
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let timed_out = {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break false,
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break true;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(e) => {
+                    return Err(InfimumDiagnostic::new(
+                        "E058_Z3_EXEC_ERROR",
+                        "verify",
+                        format!("Failed waiting on Z3 solver: {e}"),
+                        Span::zero(),
+                        "Verify Z3 process health",
+                    ));
+                }
+            }
+        }
+    };
+    #[cfg(target_arch = "wasm32")]
+    let timed_out = {
+        let _ = child.wait();
+        false
+    };
+
+    if let Some(h) = stdin_handle {
+        let _ = h.join();
+    }
+    let stdout_bytes = stdout_handle.and_then(|h| h.join().ok()).unwrap_or_default();
+    if let Some(h) = stderr_handle {
+        let _ = h.join();
+    }
+    if timed_out {
+        return Ok("timeout\n".to_string());
     }
 
-    let output = child.wait_with_output().map_err(|e| {
-        InfimumDiagnostic::new(
-            "E058_Z3_EXEC_ERROR",
-            "verify",
-            format!("Failed waiting on Z3 solver: {e}"),
-            Span::zero(),
-            "Verify Z3 process health",
-        )
-    })?;
-
-    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+    Ok(String::from_utf8_lossy(&stdout_bytes).to_string())
 }
 
 fn format_dec64_cex(clean_val: &str) -> String {
@@ -2940,5 +2992,19 @@ fn bool_tuple_branch(flag: bool) -> i64
 }
 "#;
         verify_single_fn_src(src).unwrap();
+    }
+
+    #[test]
+    fn z3_run_handles_large_script_without_pipe_deadlock() {
+        let z3_bin = find_z3_binary().expect("z3 installed");
+        let mut script = String::with_capacity(140_000);
+        script.push_str("(declare-const x Int)\n(assert (= x 42))\n");
+        for i in 0..3000 {
+            script.push_str(&format!("; padding comment line {i:06} to exceed 64KiB pipe buffer\n"));
+        }
+        script.push_str("(assert (not (= x 42)))\n(check-sat)\n");
+        assert!(script.len() > 128_000);
+        let out = run_z3(&z3_bin, &script).expect("run_z3");
+        assert!(out.contains("unsat"), "expected unsat, got: {out}");
     }
 }
