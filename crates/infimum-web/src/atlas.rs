@@ -486,7 +486,7 @@ impl DynamicGlyphCache {
         }
         for p in candidates {
             if let Ok(bytes) = fs::read(&p) {
-                if ttf_parser::Face::parse(&bytes, 0).is_ok() {
+                if skrifa::FontRef::from_index(&bytes, 0).is_ok() {
                     self.emoji_font_bytes = Some(bytes);
                     break;
                 }
@@ -496,16 +496,20 @@ impl DynamicGlyphCache {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn rasterize_color_emoji_tile(&mut self, cp: u32) -> Option<Vec<u8>> {
+        use skrifa::bitmap::{BitmapData, BitmapStrikes};
+        use skrifa::MetadataProvider;
         self.ensure_emoji_font();
         let bytes = self.emoji_font_bytes.as_ref()?;
         let ch = char::from_u32(cp)?;
-        let face = ttf_parser::Face::parse(bytes, 0).ok()?;
-        let gid = face.glyph_index(ch)?;
-        let raster = face.glyph_raster_image(gid, 128)?;
-        if raster.format != ttf_parser::RasterImageFormat::PNG {
-            return None;
-        }
-        let mut decoder = png::Decoder::new(std::io::Cursor::new(raster.data));
+        let font = skrifa::FontRef::from_index(bytes, 0).ok()?;
+        let gid = font.charmap().map(ch)?;
+        let strikes = BitmapStrikes::new(&font);
+        let glyph = strikes.glyph_for_size(skrifa::instance::Size::new(128.0), gid)?;
+        let png_bytes = match glyph.data {
+            BitmapData::Png(data) => data,
+            _ => return None,
+        };
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
         decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
         let mut reader = decoder.read_info().ok()?;
         let mut buf = vec![0u8; reader.output_buffer_size()];
