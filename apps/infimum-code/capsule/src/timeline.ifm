@@ -50,7 +50,9 @@ pub fn tl_col_kill_bg(th: i64) -> i64 {
 pub fn tl_icon_status(cx: i64, cy: i64, status: i64, tick: i64, th: i64, clip: i64) -[Mem]-> unit {
   match status {
     STEP_STATUS_RUNNING => {
-      let phase = (tick / 12) % 4;
+      let now_ms = ui_now_ms();
+      let phase = (now_ms / 180) % 4;
+      ui_request_wakeup(120);
       let ring_r = if phase == 1 || phase == 2 { 6 } else { 5 };
       let ring_a = if phase == 1 || phase == 2 { 110 } else { 60 };
       ui_circle(cx, cy, ring_r, 0, pack_rgba(91, 155, 255, ring_a), clip);
@@ -635,8 +637,7 @@ pub fn tl_copy_to_mailbox(tl_ptr: i64) -[Mem]-> unit {
       }
       buf_set_len(StudioMem::copy_mailbox, clamp_i64(out_n, 0, LARGE_COPY_MAX_CHARS));
       StudioMem.copy_override_ptr = -1;
-      StudioMem.copy_toast_ticks = 90;
-      StudioMem.copy_toast_ptr = tl_ptr;
+      set_copy_toast(tl_ptr, 1500);
       StudioMem.host_action = HostAction::Copy;
     }
   }
@@ -700,7 +701,7 @@ pub fn draw_msg_timeline(
       let sum_w = if is_stub { bar_w } else { clamp_i64(bar_w - cp_s - 6, 180, 1200) };
       tl_draw_msg_summary_bar(bar_x, bar_y, sum_w, bar_h, sm_sz, tl_ptr, is_exp, top_hov, th, vis_y0, vis_y1);
       if !is_stub && cp_y + cp_s >= vis_y0 && cp_y <= vis_y1 {
-        let is_cp = StudioMem.copy_toast_ticks > 0 && StudioMem.copy_toast_ptr == tl_ptr;
+        let is_cp = copy_toast_is_active(tl_ptr);
         let ic_sz = clamp_i64(sm_sz + 2, 13, 20);
         let ic_off = (cp_s - ic_sz) / 2;
         let cp_bg = if is_cp { col_bg(th) } else if cp_hov { col_surf2(th) } else { bg_col };

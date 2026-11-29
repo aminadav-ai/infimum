@@ -213,42 +213,51 @@ pub fn draw_composer_editor(rx: i64, ry: i64, rw: i64, rh: i64, clip_id: i64) -[
   let tx = rx + 6;
   let ty = ry + 4 - in_scr;
 
+  let now_ms = ui_now_ms();
   if point_in_rect(mx, my, rx, ry, rw - 12, rh) && modal_none && StudioMem.drag_sb == DragScrollbar::None {
     gfx_set_cursor(CursorKind::Text);
     if m_clicked == 1 {
       clear_msg_sel();
       let idx = hit_input_index_2d(mx, my, tx, ty, in_max_w, tsz, in_lh);
-      let same_spot = (tick - StudioMem.in_click_tick) <= 26
+      let same_spot = now_ms >= StudioMem.in_click_ms && (now_ms - StudioMem.in_click_ms) <= 450
         && abs_i64(idx - StudioMem.in_click_idx) <= 2;
       if same_spot && StudioMem.in_click_count == 1 {
         StudioMem.in_click_count = 2;
-        StudioMem.in_click_tick = tick;
+        StudioMem.in_click_ms = now_ms;
         StudioMem.in_click_idx = idx;
         input_select_word_at(idx);
         StudioMem.mouse_selecting = 0;
       } else if same_spot && StudioMem.in_click_count >= 2 {
         StudioMem.in_click_count = 3;
-        StudioMem.in_click_tick = tick;
+        StudioMem.in_click_ms = now_ms;
         StudioMem.in_click_idx = idx;
         input_select_paragraph_at(idx);
         StudioMem.mouse_selecting = 0;
       } else {
         StudioMem.in_click_count = 1;
-        StudioMem.in_click_tick = tick;
+        StudioMem.in_click_ms = now_ms;
         StudioMem.in_click_idx = idx;
         StudioMem.cursor_pos = idx;
         StudioMem.sel_anchor = idx;
         StudioMem.mouse_selecting = 1;
       }
+      touch_composer_caret();
     }
   }
   if m_down == 1 && StudioMem.mouse_selecting == 1 {
     StudioMem.cursor_pos = hit_input_index_2d(mx, my, tx, ty, in_max_w, tsz, in_lh);
+    touch_composer_caret();
   } else if m_down == 0 {
     StudioMem.mouse_selecting = 0;
   }
 
-  let show_caret = (tick / 28) % 2 == 0 && modal_none;
+  let reset_ms = StudioMem.in_caret_reset_ms;
+  let caret_age = if now_ms >= reset_ms { now_ms - reset_ms } else { 0 };
+  let show_caret = modal_none && (caret_age < 530 || ((caret_age / 530) % 2) == 0);
+  if modal_none {
+    let rem_blink = clamp_i64(530 - (caret_age % 530), 16, 530);
+    ui_request_wakeup(rem_blink);
+  }
   if ilen == 0 {
     let ph = tr_composer_placeholder(has_img);
     ui_text(tx, ry + 6, ph, ui_sz, 0, col_muted(th), clip_id);

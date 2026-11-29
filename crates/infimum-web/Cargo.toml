@@ -7,7 +7,7 @@ repository.workspace = true
 homepage.workspace = true
 license-file = "../../LICENSE"
 publish = false
-description = "Native zero-Chromium .ifw capsule runtime and browser with infimum.passport gatekeeper, 1-Draw-Call wgpu SDF + 3D PBR renderer, and wasmi fuel sandbox"
+description = "Native zero-Chromium .ifw capsule runtime and browser with infimum.passport gatekeeper, 1-Draw-Call wgpu SDF + 3D PBR renderer, and Wasmtime Cranelift JIT fuel sandbox"
 
 [lib]
 name = "infimum_web"
@@ -33,6 +33,7 @@ ed25519-dalek = { version = "2", default-features = false, features = ["fast"] }
 infimum-rt = { path = "../infimum-rt" }
 pollster = "0.4"
 wasmi = "0.40"
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 wgpu = "24"
 winit = "0.30"
 

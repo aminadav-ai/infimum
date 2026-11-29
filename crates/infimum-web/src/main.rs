@@ -280,7 +280,9 @@ struct InfimumWebApp {
     wheel_dy: i32,
     scroll_vel: f32,
     dirty_frames: u8,
+    start_instant: Instant,
     last_redraw: Instant,
+    next_wakeup_ms: i64,
     keys_held: i32,
     window_focused: bool,
     is_3d_app: bool,
@@ -310,6 +312,18 @@ fn attach_image_to_session(
 }
 
 impl InfimumWebApp {
+    fn now_ms(&self) -> i32 {
+        // Keep strictly positive (1..=i32::MAX) so capsules distinguish host clock from 0/unset.
+        ((self.start_instant.elapsed().as_millis() as u64 & 0x7FFF_FFFF) as i32).max(1)
+    }
+
+    fn mark_dirty_and_redraw(&mut self, frames: u8) {
+        self.dirty_frames = self.dirty_frames.max(frames);
+        if let Some(win) = &self.window {
+            win.request_redraw();
+        }
+    }
+
     fn sync_ime_area(win: &Window) {
         let sf = win.scale_factor();
         let sz = win.inner_size();
@@ -441,13 +455,14 @@ impl ApplicationHandler for InfimumWebApp {
                         self.apply_pointer_lock(false);
                     }
                 }
+                self.mark_dirty_and_redraw(2);
             }
             WindowEvent::Ime(Ime::Commit(text)) => {
                 if !text.is_empty() {
+                    let now = self.now_ms();
+                    self.runtime.set_host_time_ms(now);
                     self.runtime.paste_text(&text);
-                    if let Some(win) = &self.window {
-                        win.request_redraw();
-                    }
+                    self.mark_dirty_and_redraw(2);
                 }
             }
             WindowEvent::Resized(new_size) => {
@@ -469,10 +484,9 @@ impl ApplicationHandler for InfimumWebApp {
                 let sf = self.window.as_ref().map(|w| w.scale_factor()).unwrap_or(1.0);
                 self.mx = (position.x / sf).round() as i32;
                 self.my = (position.y / sf).round() as i32;
-                self.dirty_frames = self.dirty_frames.max(2);
+                self.mark_dirty_and_redraw(1);
             }
             WindowEvent::MouseInput { state, button, .. } => {
-                self.dirty_frames = self.dirty_frames.max(3);
                 match button {
                 MouseButton::Left => {
                     if state == ElementState::Pressed {
@@ -489,6 +503,7 @@ impl ApplicationHandler for InfimumWebApp {
                 }
                 _ => {}
                 }
+                self.mark_dirty_and_redraw(2);
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 match delta {
@@ -605,11 +620,14 @@ impl ApplicationHandler for InfimumWebApp {
                 // Layout-independent Shift+Insert (used by Wayland voice dictation via /dev/uinput) and NamedKey::Paste
                 if (shift && is_insert) || matches!(event.logical_key, Key::Named(NamedKey::Paste)) {
                     self.key_queue.push_back((0, KeySpecial::CtrlV as i32));
+                    let now = self.now_ms();
+                    self.runtime.set_host_time_ms(now);
                     if let Some(txt) = self.clipboard.read_text() {
                         self.runtime.paste_text(&txt);
                     } else if let Some(img) = self.clipboard.read_image() {
                         self.attach_pasted_image(img);
                     }
+                    self.mark_dirty_and_redraw(2);
                     return;
                 }
 
@@ -619,6 +637,7 @@ impl ApplicationHandler for InfimumWebApp {
                         let _ = self.clipboard.write_text(&sel);
                     }
                     self.key_queue.push_back((0, KeySpecial::CtrlX as i32));
+                    self.mark_dirty_and_redraw(2);
                     return;
                 }
 
@@ -628,6 +647,7 @@ impl ApplicationHandler for InfimumWebApp {
                         if let Some(sel) = self.runtime.copy_text() {
                             let _ = self.clipboard.write_text(&sel);
                         }
+                        self.mark_dirty_and_redraw(2);
                         return;
                     }
                     let phys = event.physical_key;
@@ -645,6 +665,8 @@ impl ApplicationHandler for InfimumWebApp {
                         }
                     } else if phys == PhysicalKey::Code(KeyCode::KeyV) || l == "v" || l == "м" {
                         self.key_queue.push_back((0, KeySpecial::CtrlV as i32));
+                        let now = self.now_ms();
+                        self.runtime.set_host_time_ms(now);
                         if let Some(img) = self.clipboard.read_image() {
                             self.attach_pasted_image(img);
                         } else if let Some(txt) = self.clipboard.read_text() {
@@ -828,6 +850,7 @@ impl ApplicationHandler for InfimumWebApp {
                 };
                 if sp != 0 {
                     self.key_queue.push_back((0, sp));
+                    self.mark_dirty_and_redraw(2);
                     return;
                 }
 
@@ -850,15 +873,20 @@ impl ApplicationHandler for InfimumWebApp {
                     if let Some(first) = chars.next() {
                         if chars.next().is_some() {
                             // Multi-char burst (dictation / IME commit via keyboard event)
+                            let now = self.now_ms();
+                            self.runtime.set_host_time_ms(now);
                             self.runtime.paste_text(&clean);
                         } else {
                             self.key_queue.push_back((first as i32, 0));
                         }
+                        self.mark_dirty_and_redraw(2);
                     }
                 }
             }
             WindowEvent::RedrawRequested => {
+                let now_ms = self.now_ms();
                 if let (Some(gpu), Some(win)) = (&mut self.gpu, &self.window) {
+                    self.runtime.set_host_time_ms(now_ms);
                     // Drain buffered typing & navigation keys instantaneously before rendering.
                     let mut key_char = 0;
                     let mut key_special = 0;
@@ -972,6 +1000,7 @@ impl ApplicationHandler for InfimumWebApp {
                         mouse_dx: mdx,
                         mouse_dy: mdy,
                         pointer_locked: if self.pointer_locked { 1 } else { 0 },
+                        now_ms,
                     };
                     self.m_clicked = 0;
                     self.wheel_dy = 0;
@@ -1086,6 +1115,8 @@ impl ApplicationHandler for InfimumWebApp {
                             };
                             win.set_cursor(icon);
 
+                            self.next_wakeup_ms = frame.next_wakeup_ms;
+
                             if let Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) =
                                 gpu.render(
                                     &frame.prims,
@@ -1102,7 +1133,9 @@ impl ApplicationHandler for InfimumWebApp {
                             eprintln!("Capsule runtime error: {err}");
                         }
                     }
-                    win.request_redraw();
+                    if self.is_3d_app || self.pointer_locked || self.next_wakeup_ms < 0 {
+                        win.request_redraw();
+                    }
                 }
             }
             _ => {}
@@ -1156,30 +1189,41 @@ impl ApplicationHandler for InfimumWebApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        let needs_fast_loop = self.is_3d_app
-            || self.pointer_locked
-            || !self.key_queue.is_empty()
+        let legacy_continuous = self.is_3d_app || self.pointer_locked || self.next_wakeup_ms < 0;
+        let active_interaction = !self.key_queue.is_empty()
             || self.scroll_vel.abs() >= 0.4
             || self.wheel_dy != 0
             || self.m_down != 0
             || self.m_clicked != 0
             || self.dirty_frames > 0;
-        if needs_fast_loop {
+        if legacy_continuous {
             event_loop.set_control_flow(ControlFlow::Poll);
             if let Some(win) = &self.window {
                 win.request_redraw();
             }
+        } else if active_interaction {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(
+                Instant::now() + Duration::from_millis(16),
+            ));
+            if let Some(win) = &self.window {
+                win.request_redraw();
+            }
+        } else if self.next_wakeup_ms == 0 {
+            // Pure event-driven sleep (0% CPU until next OS input / resize / focus event).
+            event_loop.set_control_flow(ControlFlow::Wait);
         } else {
-            let next_tick = self.last_redraw + Duration::from_millis(60);
-            if Instant::now() >= next_tick {
+            let delay_ms = (self.next_wakeup_ms as u64).clamp(16, 60_000);
+            let wake_at = self.last_redraw + Duration::from_millis(delay_ms);
+            let now = Instant::now();
+            if now >= wake_at {
                 if let Some(win) = &self.window {
                     win.request_redraw();
                 }
                 event_loop.set_control_flow(ControlFlow::WaitUntil(
-                    Instant::now() + Duration::from_millis(60),
+                    now + Duration::from_millis(delay_ms),
                 ));
             } else {
-                event_loop.set_control_flow(ControlFlow::WaitUntil(next_tick));
+                event_loop.set_control_flow(ControlFlow::WaitUntil(wake_at));
             }
         }
     }
@@ -1327,7 +1371,9 @@ fn main() {
         wheel_dy: 0,
         scroll_vel: 0.0,
         dirty_frames: 4,
+        start_instant: Instant::now(),
         last_redraw: Instant::now(),
+        next_wakeup_ms: -1,
         keys_held: 0,
         window_focused: true,
         is_3d_app: false,

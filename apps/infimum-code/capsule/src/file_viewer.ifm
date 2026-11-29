@@ -279,7 +279,7 @@ pub fn render_file_viewer(main_x: i64, main_w: i64, h: i64, top_h: i64, key_spec
         }
         StudioMem.copy_override_ptr = -1;
         StudioMem.host_action = HostAction::Copy;
-        StudioMem.copy_toast_ticks = 90;
+        set_copy_toast(-1, 1500);
       }
     }
   }
@@ -316,7 +316,7 @@ pub fn render_file_viewer(main_x: i64, main_w: i64, h: i64, top_h: i64, key_spec
   // Copy (two sheets / green check on copied) & Close (X) icon buttons
   let copy_bg = if copy_hov { col_surf2(th) } else { col_bg(th) };
   ui_rect(copy_x, btn_y, btn_sz, btn_sz, 6, 1, 0, copy_bg, col_border(th), ClipId::Root);
-  if StudioMem.copy_toast_ticks > 0 {
+  if copy_toast_any_active() {
     icon_check(copy_x + btn_sz / 2, btn_y + btn_sz / 2, 5, pack_rgba(52, 211, 153, 255), ClipId::Root);
   } else {
     let ic_sz = clamp_i64(btn_sz - 12, 14, 22);

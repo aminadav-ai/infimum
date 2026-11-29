@@ -225,6 +225,9 @@ fn handle_composer_mem_key(key_char: i64, key_special: i64, in_max_w: i64, body_
     },
     _ => {},
   }
+  if handled {
+    touch_composer_caret();
+  }
   handled
 }
 
@@ -269,7 +272,9 @@ fn handle_keyboard(key_char: i64, key_special: i64) -[Mem, Net]-> unit {
       forma_set_focus(0);
     }
   } else {
-    let handled = handle_composer_mem_key(key_char, key_special, 0, sf(15));
+    let in_max_w = StudioMem.in_lines_cache_w;
+    let body_sz = if StudioMem.in_lines_cache_sz >= 10 { StudioMem.in_lines_cache_sz } else { sf(15) };
+    let handled = handle_composer_mem_key(key_char, key_special, in_max_w, body_sz);
     if !handled {
       match key_special {
         KeySpecial::Enter => {
@@ -306,9 +311,9 @@ export fn init_app(_seed: i64, _vw: i64, _vh: i64) -[Mem, Gpu, Net]-> i64 {
   StudioMem.active_conv_idx = -1;
   StudioMem.auto_scroll_bottom = 0;
   StudioMem.proj_count = 0;
-  StudioMem.copy_toast_ticks = 0;
+  StudioMem.copy_toast_until_ms = 0;
   StudioMem.copy_toast_ptr = 0;
-  StudioMem.last_msg_click_tick = 0;
+  StudioMem.last_msg_click_ms = 0;
   StudioMem.last_msg_click_ptr = 0;
   StudioMem.last_msg_click_idx = 0;
   StudioMem.in_scroll_y = 0;
@@ -333,7 +338,7 @@ export fn init_app(_seed: i64, _vw: i64, _vh: i64) -[Mem, Gpu, Net]-> i64 {
   StudioMem.confirm_external_mutations = 1;
   StudioMem.turbo_mode = 0;
   StudioMem.lang_id = 0;
-  StudioMem.in_click_tick = 0;
+  StudioMem.in_click_ms = 0;
   StudioMem.in_click_count = 0;
   StudioMem.in_click_idx = 0;
   StudioMem.msg_click_count = 0;
@@ -342,6 +347,9 @@ export fn init_app(_seed: i64, _vw: i64, _vh: i64) -[Mem, Gpu, Net]-> i64 {
   StudioMem.in_lines_cache_sz = 0;
   StudioMem.in_lines_cache_gen = 0;
   StudioMem.in_lines_cache_val = 1;
+  StudioMem.in_caret_reset_ms = 0;
+  StudioMem.last_rss_ms = -9999;
+  StudioMem.last_agent_poll_ms = -9999;
   undo_clear();
   buf_clear(StudioMem::agent_status_buf);
   buf_clear(StudioMem::active_hdr_buf);
@@ -380,7 +388,8 @@ export fn step_ui(
   let h = clamp_i64(vh, 460, 2160);
   let tick = StudioMem.tick + 1;
   StudioMem.tick = tick;
-  if StudioMem.copy_toast_ticks > 0 { StudioMem.copy_toast_ticks -= 1; }
+  let now_ms = ui_now_ms();
+  ui_enable_event_driven();
   forma_begin_frame(w, h, mx, my, m_clicked, wheel_dy);
   forma_set_input(m_down, key_char, key_special, tick);
 
@@ -397,30 +406,37 @@ export fn step_ui(
   StudioMem.frame_modal_blocked = if StudioMem.settings_open == 1 || StudioMem.img_preview_idx >= 0 || StudioMem.confirm_del_kind != 0 || StudioMem.approval_id > 0 { 1 } else { 0 };
   if m_down == 0 { StudioMem.drag_sb = DragScrollbar::None; }
 
-  // Refresh live RAM every ~60 frames
-  if tick == 1 || tick % 60 == 0 {
+  // Refresh live RAM at most once every 2 seconds (no wakeup timer needed when idle)
+  if tick == 1 || now_ms < StudioMem.last_rss_ms || (now_ms - StudioMem.last_rss_ms) >= 2000 {
+    StudioMem.last_rss_ms = now_ms;
     do Net.call(HostOp::GetRssTenthsMb, 0, 0, 0);
     StudioMem.rss_tenths_mb = host_ret();
   }
 
   // Poll non-blocking async agent worker over HTTP (`infimum-agentd`)
   if StudioMem.ai_running == 1 {
-    let poll_st = daemon::agent_poll(StudioMem::reply_buf, StudioMem::agent_status_buf);
-    if poll_st == 2 {
-      StudioMem.ai_running = 0;
-      StudioMem.approval_id = 0;
-      StudioMem.approval_loaded_id = 0;
-      let el = StudioMem.async_elapsed_tenths;
-      let cm = StudioMem.async_cost_milli_ils;
-      let tok = StudioMem.async_total_tokens;
-      StudioMem.total_milli_ils += cm;
-      append_message(1, StudioMem::reply_buf, el, cm, tok);
-      attach_live_timeline_to_last_msg();
-      daemon::list_convs();
-      daemon::git_status_load(StudioMem::active_proj_buf);
-      StudioMem.auto_scroll_bottom = 1;
-    } else if StudioMem.approval_id > 0 && StudioMem.approval_loaded_id != StudioMem.approval_id {
-      daemon::approval_fetch();
+    if now_ms < StudioMem.last_agent_poll_ms || (now_ms - StudioMem.last_agent_poll_ms) >= 40 {
+      StudioMem.last_agent_poll_ms = now_ms;
+      let poll_st = daemon::agent_poll(StudioMem::reply_buf, StudioMem::agent_status_buf);
+      if poll_st == 2 {
+        StudioMem.ai_running = 0;
+        StudioMem.approval_id = 0;
+        StudioMem.approval_loaded_id = 0;
+        let el = StudioMem.async_elapsed_tenths;
+        let cm = StudioMem.async_cost_milli_ils;
+        let tok = StudioMem.async_total_tokens;
+        StudioMem.total_milli_ils += cm;
+        append_message(1, StudioMem::reply_buf, el, cm, tok);
+        attach_live_timeline_to_last_msg();
+        daemon::list_convs();
+        daemon::git_status_load(StudioMem::active_proj_buf);
+        StudioMem.auto_scroll_bottom = 1;
+      } else if StudioMem.approval_id > 0 && StudioMem.approval_loaded_id != StudioMem.approval_id {
+        daemon::approval_fetch();
+      }
+    }
+    if StudioMem.ai_running == 1 {
+      ui_request_wakeup(50);
     }
   }
 

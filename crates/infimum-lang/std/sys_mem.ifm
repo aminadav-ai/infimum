@@ -41,6 +41,7 @@ pub const SYS_FORMA_TEXT_MAX_WORD: i64 = 143;
 pub const SYS_FORMA_TEXT_MASK_WORD: i64 = 144;
 pub const SYS_FORMA_TEXT_CHANGED_WORD: i64 = 145;
 pub const SYS_FORMA_FOCUS_SET_THIS_FRAME_WORD: i64 = 146;
+pub const SYS_FORMA_CARET_RESET_MS_WORD: i64 = 147;
 
 // --- Real-Time Host Input Mailbox (words 192..223, byte offset 768) ---
 pub const SYS_INPUT_BASE_WORD: i64 = 192;
@@ -49,6 +50,9 @@ pub const SYS_KEYS_HELD_WORD: i64 = 192;
 pub const SYS_MOUSE_DX_WORD: i64 = 193;
 pub const SYS_MOUSE_DY_WORD: i64 = 194;
 pub const SYS_POINTER_LOCK_WORD: i64 = 195;
+// Monotonic host clock in milliseconds (0..0x7FFF_FFFF) & event-driven wakeup request (-1 = legacy 60fps, 0 = wait forever, N > 0 = wake in N ms).
+pub const SYS_TIME_MS_WORD: i64 = 196;
+pub const SYS_NEXT_WAKEUP_MS_WORD: i64 = 197;
 
 // --- Host-Uploaded TrueType Font Metrics (words 256..1023, byte offset 1024) ---
 pub const SYS_FONT_METRICS_FLAG_WORD: i64 = 256;

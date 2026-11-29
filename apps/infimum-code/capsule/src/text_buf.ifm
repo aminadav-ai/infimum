@@ -73,13 +73,14 @@ pub fn input_len() -[Mem]-> i64 { tbuf_len(StudioMem::input_buf, INPUT_MAX_CHARS
 
 pub fn input_touch() -[Mem]-> unit {
   StudioMem.in_edit_gen += 1;
+  touch_composer_caret();
 }
 
 pub fn undo_clear() -[Mem]-> unit {
   StudioMem.undo_count = 0;
   StudioMem.undo_pos = 0;
   StudioMem.undo_last_op = 0;
-  StudioMem.undo_last_tick = 0;
+  StudioMem.undo_last_ms = -9999;
   StudioMem.undo_pool_head = 0;
 }
 
@@ -121,14 +122,14 @@ pub fn undo_restore_slot(slot: i64) -[Mem]-> unit {
   input_touch();
 }
 
-// op_kind: 1 = typing char (coalesced within 45 ticks), 2 = discrete edit (delete/paste/newline)
+// op_kind: 1 = typing char (coalesced within 750ms), 2 = discrete edit (delete/paste/newline)
 pub fn undo_checkpoint(op_kind: i64) -[Mem]-> unit {
-  let now = StudioMem.tick;
+  let now = ui_now_ms();
   let coalesce = op_kind == 1
     && StudioMem.undo_last_op == 1
     && StudioMem.undo_pos > 0
     && StudioMem.undo_pos == StudioMem.undo_count
-    && (now - StudioMem.undo_last_tick) < 45;
+    && now >= StudioMem.undo_last_ms && (now - StudioMem.undo_last_ms) < 750;
   if !coalesce {
     let mut pos = clamp_i64(StudioMem.undo_pos, 0, 31);
     if pos >= 31 {
@@ -148,7 +149,7 @@ pub fn undo_checkpoint(op_kind: i64) -[Mem]-> unit {
     StudioMem.undo_count = pos + 1;
   }
   StudioMem.undo_last_op = op_kind;
-  StudioMem.undo_last_tick = now;
+  StudioMem.undo_last_ms = now;
 }
 
 pub fn input_undo() -[Mem]-> bool {
@@ -983,8 +984,7 @@ pub fn handle_copy_text() -[Mem]-> i64 {
       buf_set_cp(StudioMem::copy_mailbox, i, buf_get_cp(ov, i));
       i += 1;
     }
-    StudioMem.copy_toast_ticks = 90;
-    StudioMem.copy_toast_ptr = ov;
+    set_copy_toast(ov, 1500);
     n
   } else {
     let mp = StudioMem.msg_sel_ptr;
@@ -1003,8 +1003,7 @@ pub fn handle_copy_text() -[Mem]-> i64 {
         buf_set_cp(StudioMem::copy_mailbox, i, buf_get_cp(mp, lo + i));
         i += 1;
       }
-      StudioMem.copy_toast_ticks = 90;
-      StudioMem.copy_toast_ptr = 0;
+      set_copy_toast(0, 1500);
       n
     } else {
       let len = input_len();
@@ -1020,8 +1019,7 @@ pub fn handle_copy_text() -[Mem]-> i64 {
         i += 1;
       }
       if n > 0 {
-        StudioMem.copy_toast_ticks = 70;
-        StudioMem.copy_toast_ptr = 0;
+        set_copy_toast(0, 1200);
       }
       n
     }

@@ -87,6 +87,7 @@ pub fn forma_set_focus(id: i64) -[Mem]-> unit {
     mem_store(SYS_FORMA_TEXT_MAX_WORD, 0);
     mem_store(SYS_FORMA_TEXT_MASK_WORD, 0);
     mem_store(SYS_FORMA_TEXT_CHANGED_WORD, 0);
+    mem_store(SYS_FORMA_CARET_RESET_MS_WORD, mem_load(SYS_TIME_MS_WORD));
   }
 }
 
@@ -146,6 +147,7 @@ pub fn forma_paste_text(src_ptr: i64, src_len: i64) -[Mem]-> i64 {
       mem_store(SYS_FORMA_CARET_POS_WORD, caret);
       mem_store(SYS_FORMA_SEL_ANCHOR_WORD, caret);
       mem_store(SYS_FORMA_TEXT_CHANGED_WORD, 1);
+      mem_store(SYS_FORMA_CARET_RESET_MS_WORD, mem_load(SYS_TIME_MS_WORD));
     }
     inserted
   }

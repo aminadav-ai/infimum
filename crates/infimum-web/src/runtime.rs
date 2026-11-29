@@ -1,4 +1,4 @@
-//! Deterministic `wasmi` capsule sandbox with per-frame fuel metering and
+//! Deterministic Wasmtime Cranelift JIT capsule sandbox with per-frame fuel metering and
 //! zero-copy GPU instance buffer extraction.
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -15,7 +15,7 @@ use crate::browser_abi::{
 };
 use bytemuck::{Pod, Zeroable};
 #[cfg(not(target_arch = "wasm32"))]
-use wasmi::{Caller, Config, Engine, Instance, Linker, Memory, Module, Store, TypedFunc};
+use wasmtime::{Caller, Config, Engine, Instance, Linker, Memory, Module, Store, TypedFunc};
 
 /// Per-frame instruction fuel budget (prevents infinite-loop hangs in untrusted capsules).
 #[cfg(not(target_arch = "wasm32"))]
@@ -25,10 +25,10 @@ pub const FRAME_FUEL_BUDGET: u64 = 80_000_000;
 /// so edits to core Infimum modules take effect via `infimum compile-wasm` without recompiling Rust,
 /// falling back seamlessly to the embedded `include_bytes!` copy.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn load_core_axw(file_name: &str, embedded: &[u8]) -> (Engine, Module) {
-    let mut cfg = Config::default();
+pub fn load_core_axw(file_name: &str, embedded: &[u8]) -> (wasmi::Engine, wasmi::Module) {
+    let mut cfg = wasmi::Config::default();
     cfg.consume_fuel(true);
-    let engine = Engine::new(&cfg);
+    let engine = wasmi::Engine::new(&cfg);
 
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -43,14 +43,14 @@ pub fn load_core_axw(file_name: &str, embedded: &[u8]) -> (Engine, Module) {
 
         for p in candidates {
             if let Ok(bytes) = std::fs::read(&p) {
-                if let Ok(module) = Module::new(&engine, &bytes) {
+                if let Ok(module) = wasmi::Module::new(&engine, &bytes) {
                     return (engine, module);
                 }
             }
         }
     }
     let _ = file_name;
-    let module = Module::new(&engine, embedded)
+    let module = wasmi::Module::new(&engine, embedded)
         .unwrap_or_else(|e| panic!("Embedded core module {file_name} must be valid Wasm: {e}"));
     (engine, module)
 }
@@ -110,6 +110,8 @@ pub struct FrameInput {
     pub mouse_dx: i32,
     pub mouse_dy: i32,
     pub pointer_locked: i32,
+    /// Monotonic host clock in milliseconds (written to `SYS_TIME_MS_WORD`).
+    pub now_ms: i32,
 }
 
 pub const MESH3D_MAGIC: i32 = 1_028_866_894; // 0x3D53434E ("3SCN")
@@ -152,6 +154,9 @@ pub struct FrameOutput {
     pub cursor_kind: i32,
     pub fuel_consumed: u64,
     pub mesh3d: Option<Mesh3DScene>,
+    /// Event-driven wakeup request from `SYS_NEXT_WAKEUP_MS_WORD`:
+    /// `-1` = legacy 60fps loop, `0` = sleep until next input/event, `N > 0` = wake in `N` ms.
+    pub next_wakeup_ms: i64,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -197,9 +202,10 @@ impl CapsuleRuntime {
         let passport = verify_capsule_passport(wasm_bytes, &policy)
             .map_err(|e| e.to_string())?;
 
-        let mut cfg = Config::default();
+        let mut cfg = Config::new();
         cfg.consume_fuel(true);
-        let engine = Engine::new(&cfg);
+        let engine = Engine::new(&cfg)
+            .map_err(|e| format!("Failed to initialize Wasmtime JIT engine: {e}"))?;
 
         let module = Module::new(&engine, wasm_bytes)
             .map_err(|e| format!("Failed to compile Wasm module: {e}"))?;
@@ -229,36 +235,34 @@ impl CapsuleRuntime {
 
         let instance: Instance = linker
             .instantiate(&mut store, &module)
-            .map_err(|e| format!("Failed to instantiate Wasm module: {e}"))?
-            .start(&mut store)
-            .map_err(|e| format!("Failed to start Wasm module: {e}"))?;
+            .map_err(|e| format!("Failed to instantiate Wasm module: {e}"))?;
 
         let memory = instance
-            .get_memory(&store, "memory")
+            .get_memory(&mut store, "memory")
             .ok_or_else(|| "Capsule does not export linear `memory`".to_string())?;
 
         // Detect Unicode atlas vs legacy raw ASCII codepoints (`studio_core` exports `set_studio_telemetry`).
         let has_studio_unicode = instance
-            .get_func(&store, "set_studio_telemetry")
+            .get_func(&mut store, "set_studio_telemetry")
             .is_some()
-            || instance.get_func(&store, "ifw_unicode_atlas").is_some();
+            || instance.get_func(&mut store, "ifw_unicode_atlas").is_some();
         let legacy_ascii_glyphs = !has_studio_unicode;
 
         let cmd_byte_offset = instance
-            .get_typed_func::<(), i32>(&store, "get_cmd_byte_offset")
+            .get_typed_func::<(), i32>(&mut store, "get_cmd_byte_offset")
             .ok()
             .and_then(|f| f.call(&mut store, ()).ok())
             .map(|v| v.max(0) as usize)
             .unwrap_or(GPU_CMD_BYTE_OFFSET as usize);
 
         let clips_byte_offset = instance
-            .get_typed_func::<(), i32>(&store, "get_clips_byte_offset")
+            .get_typed_func::<(), i32>(&mut store, "get_clips_byte_offset")
             .ok()
             .and_then(|f| f.call(&mut store, ()).ok())
             .map(|v| v.max(0) as usize)
             .unwrap_or(GPU_CLIPS_BYTE_OFFSET as usize);
 
-        if let Ok(abi_fn) = instance.get_typed_func::<(), i32>(&store, "ifw_abi_version") {
+        if let Ok(abi_fn) = instance.get_typed_func::<(), i32>(&mut store, "ifw_abi_version") {
             let v = abi_fn
                 .call(&mut store, ())
                 .map_err(|e| format!("Capsule `ifw_abi_version` trapped: {e}"))?;
@@ -270,64 +274,64 @@ impl CapsuleRuntime {
         }
 
         let font_metrics_byte_offset = instance
-            .get_typed_func::<(), i32>(&store, "get_font_metrics_byte_offset")
+            .get_typed_func::<(), i32>(&mut store, "get_font_metrics_byte_offset")
             .ok()
             .and_then(|f| f.call(&mut store, ()).ok())
             .map(|v| v.max(0) as usize)
             .unwrap_or(SYS_FONT_METRICS_BYTE_OFFSET as usize);
 
         let input_byte_offset = instance
-            .get_typed_func::<(), i32>(&store, "get_input_byte_offset")
+            .get_typed_func::<(), i32>(&mut store, "get_input_byte_offset")
             .ok()
             .and_then(|f| f.call(&mut store, ()).ok())
             .map(|v| v.max(0) as usize)
             .unwrap_or(SYS_INPUT_BYTE_OFFSET as usize);
 
         let mesh3d_byte_offset = instance
-            .get_typed_func::<(), i32>(&store, "get_mesh3d_byte_offset")
+            .get_typed_func::<(), i32>(&mut store, "get_mesh3d_byte_offset")
             .ok()
             .and_then(|f| f.call(&mut store, ()).ok())
             .filter(|&v| v > 0)
             .map(|v| v as usize);
 
-        if let Ok(init_app) = instance.get_typed_func::<(i32, i32, i32), i32>(&store, "init_app") {
+        if let Ok(init_app) = instance.get_typed_func::<(i32, i32, i32), i32>(&mut store, "init_app") {
             let _ = init_app
                 .call(&mut store, (2026, init_w, init_h))
                 .map_err(|e| format!("Capsule `init_app` trapped: {e}"))?;
-        } else if let Ok(init_app) = instance.get_typed_func::<i32, i32>(&store, "init_app") {
+        } else if let Ok(init_app) = instance.get_typed_func::<i32, i32>(&mut store, "init_app") {
             let _ = init_app
                 .call(&mut store, 2026)
                 .map_err(|e| format!("Capsule `init_app` trapped: {e}"))?;
-        } else if let Ok(init_app) = instance.get_typed_func::<(), i32>(&store, "init_app") {
+        } else if let Ok(init_app) = instance.get_typed_func::<(), i32>(&mut store, "init_app") {
             let _ = init_app
                 .call(&mut store, ())
                 .map_err(|e| format!("Capsule `init_app` trapped: {e}"))?;
         }
 
         let step_ui = instance
-            .get_typed_func::<(i32, i32, i32, i32, i32, i32, i32, i32, i32), i32>(&store, "step_ui")
+            .get_typed_func::<(i32, i32, i32, i32, i32, i32, i32, i32, i32), i32>(&mut store, "step_ui")
             .map_err(|e| format!("Capsule missing `step_ui` export: {e}"))?;
 
         let get_cursor_kind = instance
-            .get_typed_func::<(), i32>(&store, "get_cursor_kind")
+            .get_typed_func::<(), i32>(&mut store, "get_cursor_kind")
             .ok();
         let on_paste_text = instance
-            .get_typed_func::<(i32, i32), i32>(&store, "ifw_on_paste_text")
+            .get_typed_func::<(i32, i32), i32>(&mut store, "ifw_on_paste_text")
             .ok();
         let on_paste_image = instance
-            .get_typed_func::<(i32, i32), i32>(&store, "ifw_on_paste_image")
+            .get_typed_func::<(i32, i32), i32>(&mut store, "ifw_on_paste_image")
             .ok();
         let get_copy_text = instance
-            .get_typed_func::<(), i32>(&store, "ifw_get_copy_text")
+            .get_typed_func::<(), i32>(&mut store, "ifw_get_copy_text")
             .ok();
         let pop_host_action_fn = instance
-            .get_typed_func::<(), i32>(&store, "ifw_pop_host_action")
+            .get_typed_func::<(), i32>(&mut store, "ifw_pop_host_action")
             .ok();
         let on_fast_key = instance
-            .get_typed_func::<(i32, i32), i32>(&store, "ifw_on_fast_key")
+            .get_typed_func::<(i32, i32), i32>(&mut store, "ifw_on_fast_key")
             .ok();
         let (copy_mailbox_word, copy_max_chars) = instance
-            .get_typed_func::<(), i32>(&store, "ifw_get_copy_mailbox_word")
+            .get_typed_func::<(), i32>(&mut store, "ifw_get_copy_mailbox_word")
             .ok()
             .and_then(|f| f.call(&mut store, ()).ok())
             .filter(|&w| w > 0)
@@ -335,7 +339,7 @@ impl CapsuleRuntime {
             .unwrap_or((CLIPBOARD_MAILBOX_WORD, CLIPBOARD_MAX_CHARS));
 
         let paste_mailbox_word = instance
-            .get_typed_func::<(), i32>(&store, "ifw_get_paste_mailbox_word")
+            .get_typed_func::<(), i32>(&mut store, "ifw_get_paste_mailbox_word")
             .ok()
             .and_then(|f| f.call(&mut store, ()).ok())
             .filter(|&w| w > 0)
@@ -386,18 +390,28 @@ impl CapsuleRuntime {
 
     /// Pop a pending host clipboard action requested by the capsule UI (`1=copy, 2=paste, 3=cut`).
     pub fn pop_host_action(&mut self) -> i32 {
-        let Some(hook) = self.pop_host_action_fn else {
+        let Some(hook) = self.pop_host_action_fn.clone() else {
             return 0;
         };
         let _ = self.store.set_fuel(FRAME_FUEL_BUDGET);
         hook.call(&mut self.store, ()).unwrap_or(0)
     }
 
+    /// Write the monotonic host clock (`now_ms`) into `SYS_TIME_MS_WORD` so fast-key/paste hooks
+    /// see the same timestamp as `step_ui`.
+    pub fn set_host_time_ms(&mut self, now_ms: i32) {
+        let off = self.input_byte_offset + 16; // SYS_TIME_MS_WORD = SYS_INPUT_BASE_WORD + 4
+        let mem = self.memory.data_mut(&mut self.store);
+        if off + 4 <= mem.len() {
+            mem[off..off + 4].copy_from_slice(&now_ms.to_le_bytes());
+        }
+    }
+
     /// Execute a lightweight input-only handler inside the capsule (`ifw_on_fast_key`)
     /// without re-rendering UI primitives. Returns `Some(true)` if handled, `Some(false)`
     /// if the capsule wants `step_ui` to process this key, or `None` if not exported.
     pub fn handle_key_fast(&mut self, key_char: i32, key_special: i32) -> Option<bool> {
-        let hook = self.on_fast_key?;
+        let hook = self.on_fast_key.clone()?;
         let _ = self.store.set_fuel(FRAME_FUEL_BUDGET / 4);
         match hook.call(&mut self.store, (key_char, key_special)) {
             Ok(v) => Some(v != 0),
@@ -411,7 +425,7 @@ impl CapsuleRuntime {
 
     /// Write pasted UTF-8 text as UTF-32 words into the capsule clipboard mailbox (chunked up to 8192 chars) and notify capsule.
     pub fn paste_text(&mut self, text: &str) {
-        let Some(hook) = self.on_paste_text else {
+        let Some(hook) = self.on_paste_text.clone() else {
             return;
         };
         let all_chars: Vec<u32> = text
@@ -442,7 +456,7 @@ impl CapsuleRuntime {
 
     /// Notify capsule that a pasted RGBA image of size `(w, h)` was uploaded to GPU binding 3.
     pub fn paste_image(&mut self, width: u32, height: u32) {
-        if let Some(hook) = self.on_paste_image {
+        if let Some(hook) = self.on_paste_image.clone() {
             let _ = self.store.set_fuel(FRAME_FUEL_BUDGET);
             let _ = hook.call(&mut self.store, (width as i32, height as i32));
         }
@@ -450,7 +464,7 @@ impl CapsuleRuntime {
 
     /// Ask capsule to write selected text into the clipboard mailbox and return it as UTF-8.
     pub fn copy_text(&mut self) -> Option<String> {
-        let hook = self.get_copy_text?;
+        let hook = self.get_copy_text.clone()?;
         let _ = self.store.set_fuel(FRAME_FUEL_BUDGET);
         let len = hook.call(&mut self.store, ()).ok()?.max(0) as usize;
         if len == 0 {
@@ -483,7 +497,7 @@ impl CapsuleRuntime {
         {
             let base_off = self.input_byte_offset;
             let mem = self.memory.data_mut(&mut self.store);
-            if base_off + 16 <= mem.len() {
+            if base_off + 24 <= mem.len() {
                 mem[base_off..base_off + 4]
                     .copy_from_slice(&inp.keys_held.to_le_bytes());
                 mem[base_off + 4..base_off + 8]
@@ -492,6 +506,11 @@ impl CapsuleRuntime {
                     .copy_from_slice(&inp.mouse_dy.to_le_bytes());
                 mem[base_off + 12..base_off + 16]
                     .copy_from_slice(&inp.pointer_locked.to_le_bytes());
+                mem[base_off + 16..base_off + 20]
+                    .copy_from_slice(&inp.now_ms.to_le_bytes());
+                // Sentinel -1: legacy capsules leave it untouched; event-driven capsules write 0 or N>0.
+                mem[base_off + 20..base_off + 24]
+                    .copy_from_slice(&(-1i32).to_le_bytes());
             }
         }
 
@@ -523,6 +542,12 @@ impl CapsuleRuntime {
         let fuel_consumed = FRAME_FUEL_BUDGET.saturating_sub(fuel_left);
 
         let mem_bytes = self.memory.data(&self.store);
+        let next_wakeup_ms = if self.input_byte_offset + 24 <= mem_bytes.len() {
+            let off = self.input_byte_offset + 20;
+            i32::from_le_bytes(mem_bytes[off..off + 4].try_into().unwrap()) as i64
+        } else {
+            -1
+        };
 
         let mut clips = [ClipRect {
             x0: 0.0,
@@ -582,6 +607,7 @@ impl CapsuleRuntime {
             cursor_kind,
             fuel_consumed,
             mesh3d,
+            next_wakeup_ms,
         })
     }
 }
@@ -724,12 +750,12 @@ mod tests {
             (
                 "SYS_FORMA_MAILBOX",
                 abi::SYS_FORMA_MAILBOX_WORD,
-                abi::SYS_FORMA_FOCUS_SET_THIS_FRAME_WORD + 1,
+                abi::SYS_FORMA_CARET_RESET_MS_WORD + 1,
             ),
             (
                 "SYS_INPUT",
                 abi::SYS_INPUT_BASE_WORD,
-                abi::SYS_POINTER_LOCK_WORD + 1,
+                abi::SYS_NEXT_WAKEUP_MS_WORD + 1,
             ),
             (
                 "SYS_FONT_METRICS",
@@ -1045,5 +1071,91 @@ mod tests {
             "Expected copied text from table header, got {:?}",
             copied
         );
+    }
+
+    #[test]
+    fn studio_capsule_event_driven_wakeup_and_caret_stays_visible_while_typing() {
+        let p = studio_capsule_path();
+        assert!(p.exists(), "Expected precompiled Infimum Code capsule at {}", p.display());
+        let bytes = std::fs::read(p).unwrap();
+        let mut rt = CapsuleRuntime::load(&bytes, studio_test_policy(), 1280, 720).unwrap();
+
+        // Initial idle frame at t=1000ms must opt into event-driven wakeup (<= 530ms for caret blink).
+        let f0 = rt
+            .step_frame(FrameInput {
+                vw: 1280,
+                vh: 720,
+                mx: 640,
+                my: 600,
+                now_ms: 1000,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(
+            f0.next_wakeup_ms >= 16 && f0.next_wakeup_ms <= 530,
+            "Expected event-driven caret wakeup in 16..=530ms, got {}",
+            f0.next_wakeup_ms
+        );
+
+        // Count 2px-wide vertical caret rects in composer clip (ClipId::Input == 2).
+        let count_carets = |f: &FrameOutput| -> usize {
+            f.prims
+                .iter()
+                .filter(|pr| pr.clip_id == 2 && (pr.meta & 15) == 0 && pr.w2 == 2 && pr.w3 >= 14 && pr.w3 <= 36)
+                .count()
+        };
+
+        // Type characters and hold ArrowLeft across timestamps where an unreset 530ms blink would be OFF
+        // (e.g. 1600ms, 2200ms, 2800ms): caret reset must keep the caret solidly visible on every frame.
+        for &(ts, ch, sp) in &[
+            (1600, 'H' as i32, 0),
+            (1700, 'i' as i32, 0),
+            (2200, 0, crate::browser_abi::KeySpecial::ArrowLeft as i32),
+            (2800, 0, crate::browser_abi::KeySpecial::ArrowLeft as i32),
+        ] {
+            rt.set_host_time_ms(ts);
+            let handled = rt.handle_key_fast(ch, sp);
+            assert_eq!(handled, Some(true), "Expected fast key handler to consume input");
+            let f = rt
+                .step_frame(FrameInput {
+                    vw: 1280,
+                    vh: 720,
+                    mx: 640,
+                    my: 600,
+                    now_ms: ts,
+                    ..Default::default()
+                })
+                .unwrap();
+            assert!(
+                count_carets(&f) >= 1,
+                "Caret vanished during active typing/ArrowLeft at t={ts}ms!"
+            );
+        }
+
+        // After stopping input for 600ms (t=3400ms, age=600ms in 530..1060ms), caret must blink OFF;
+        // at t=3900ms (age=1100ms in 1060..1590ms), caret must blink back ON.
+        let f_off = rt
+            .step_frame(FrameInput {
+                vw: 1280,
+                vh: 720,
+                mx: 640,
+                my: 600,
+                now_ms: 3400,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(count_carets(&f_off), 0, "Caret should blink OFF at age=600ms");
+
+        let f_on = rt
+            .step_frame(FrameInput {
+                vw: 1280,
+                vh: 720,
+                mx: 640,
+                my: 600,
+                now_ms: 3900,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(count_carets(&f_on) >= 1, "Caret should blink back ON at age=1100ms");
     }
 }

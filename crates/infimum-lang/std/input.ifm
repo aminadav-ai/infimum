@@ -11,6 +11,8 @@ pub const STD_KEYS_HELD_WORD: i64 = SYS_KEYS_HELD_WORD;
 pub const STD_MOUSE_DX_WORD: i64 = SYS_MOUSE_DX_WORD;
 pub const STD_MOUSE_DY_WORD: i64 = SYS_MOUSE_DY_WORD;
 pub const STD_POINTER_LOCK_WORD: i64 = SYS_POINTER_LOCK_WORD;
+pub const STD_TIME_MS_WORD: i64 = SYS_TIME_MS_WORD;
+pub const STD_NEXT_WAKEUP_MS_WORD: i64 = SYS_NEXT_WAKEUP_MS_WORD;
 
 pub const KEY_W: i64 = 1;
 pub const KEY_A: i64 = 2;
@@ -99,6 +101,28 @@ pub fn mouse_dy() -[Mem]-> i64 {
 
 pub fn pointer_locked() -[Mem]-> bool {
   mem_load(STD_POINTER_LOCK_WORD) != 0
+}
+
+// Monotonic host clock in milliseconds (written before step_ui and ifw_on_fast_key).
+pub fn host_time_ms() -[Mem]-> i64 {
+  mem_load(STD_TIME_MS_WORD)
+}
+
+// Opt the current frame into event-driven sleep (0% CPU when idle).
+// Must be called at the start of step_ui before widgets register timers via `ui_request_wakeup`.
+pub fn ui_enable_event_driven() -[Mem]-> unit {
+  if mem_load(STD_NEXT_WAKEUP_MS_WORD) < 0 {
+    mem_store(STD_NEXT_WAKEUP_MS_WORD, 0);
+  }
+}
+
+// Request the host to wake up and redraw no later than `ms` milliseconds from now.
+// Multiple widgets in the same frame share the tightest (smallest positive) deadline.
+pub fn ui_request_wakeup(ms: i64) -[Mem]-> unit {
+  let cur = mem_load(STD_NEXT_WAKEUP_MS_WORD);
+  if ms > 0 && cur >= 0 && (cur == 0 || ms < cur) {
+    mem_store(STD_NEXT_WAKEUP_MS_WORD, ms);
+  }
 }
 
 // Request browser pointer lock (hides cursor & enables raw relative mouse motion; Esc always unlocks)

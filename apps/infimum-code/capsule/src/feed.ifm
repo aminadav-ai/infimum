@@ -97,7 +97,7 @@ pub fn render_main_header(main_x: i64, main_w: i64, w: i64, top_h: i64) -[Mem, N
   }
 
   // Emerald toast pill in top-right header when selection is copied; otherwise compact Diff button
-  if StudioMem.copy_toast_ticks > 0 && StudioMem.copy_toast_ptr == 0 {
+  if copy_toast_is_active(0) {
     let toast_s = t3("✓ Copied to clipboard", "✓ Скопировано в буфер", "✓ 已复制到剪贴板");
     let tw_p = clamp_i64(ui_text_width(toast_s, sm_sz, 1) + 26, 140, 280);
     let th_p = sm_sz + 12;
@@ -230,7 +230,8 @@ pub fn render_feed(
       gfx_set_cursor(CursorKind::Text);
       if m_clicked == 1 {
         let hit_i = hit_wrapped_ptr(mx, my, cr_tx, cr_ty, cr_tw, StudioMem::reply_buf, body_sz, line_h, 0);
-        if StudioMem.last_msg_click_ptr == StudioMem::reply_buf && (tick - StudioMem.last_msg_click_tick) <= 24 && hit_i >= StudioMem.last_msg_click_idx - 2 && hit_i <= StudioMem.last_msg_click_idx + 2 {
+        let now_ms = ui_now_ms();
+        if StudioMem.last_msg_click_ptr == StudioMem::reply_buf && now_ms >= StudioMem.last_msg_click_ms && (now_ms - StudioMem.last_msg_click_ms) <= 450 && hit_i >= StudioMem.last_msg_click_idx - 2 && hit_i <= StudioMem.last_msg_click_idx + 2 {
           select_word_in_msg(StudioMem::reply_buf, hit_i);
         } else {
           StudioMem.msg_sel_ptr = StudioMem::reply_buf;
@@ -238,7 +239,7 @@ pub fn render_feed(
           StudioMem.msg_sel_focus = hit_i;
           StudioMem.msg_sel_dragging = 1;
         }
-        StudioMem.last_msg_click_tick = tick;
+        StudioMem.last_msg_click_ms = now_ms;
         StudioMem.last_msg_click_ptr = StudioMem::reply_buf;
         StudioMem.last_msg_click_idx = hit_i;
         StudioMem.sel_anchor = StudioMem.cursor_pos;
@@ -309,7 +310,7 @@ pub fn render_feed(
           let u_ic_sz = clamp_i64(sf(16), 16, 24);
           let u_ic_off = (u_btn_s - u_ic_sz) / 2;
           let u_chk_sz = clamp_i64(sf(13), 13, 20);
-          let u_is_copied = StudioMem.copy_toast_ticks > 0 && StudioMem.copy_toast_ptr == text_ptr;
+          let u_is_copied = copy_toast_is_active(text_ptr);
           let u_cp_hov = can_sel_feed && in_feed_box && point_in_rect(mx, my, u_cp_x, u_cp_y, u_btn_s, u_btn_s);
           let u_cp_bg = if u_is_copied { col_bg(th) } else if u_cp_hov { col_surf2(th) } else { col_surf(th) };
           if u_cp_hov {
@@ -365,7 +366,8 @@ pub fn render_feed(
             gfx_set_cursor(CursorKind::Text);
             if m_clicked == 1 {
               let hit_i = hit_wrapped_ptr(mx, my, mtx, mty, mtw, text_ptr, body_sz, line_h, 0);
-              let same_m = StudioMem.last_msg_click_ptr == text_ptr && (tick - StudioMem.last_msg_click_tick) <= 26 && hit_i >= StudioMem.last_msg_click_idx - 2 && hit_i <= StudioMem.last_msg_click_idx + 2;
+              let now_ms = ui_now_ms();
+              let same_m = StudioMem.last_msg_click_ptr == text_ptr && now_ms >= StudioMem.last_msg_click_ms && (now_ms - StudioMem.last_msg_click_ms) <= 450 && hit_i >= StudioMem.last_msg_click_idx - 2 && hit_i <= StudioMem.last_msg_click_idx + 2;
               if same_m && StudioMem.msg_click_count == 1 {
                 StudioMem.msg_click_count = 2;
                 select_word_in_msg(text_ptr, hit_i);
@@ -379,7 +381,7 @@ pub fn render_feed(
                 StudioMem.msg_sel_focus = hit_i;
                 StudioMem.msg_sel_dragging = 1;
               }
-              StudioMem.last_msg_click_tick = tick;
+              StudioMem.last_msg_click_ms = now_ms;
               StudioMem.last_msg_click_ptr = text_ptr;
               StudioMem.last_msg_click_idx = hit_i;
               StudioMem.sel_anchor = StudioMem.cursor_pos;
@@ -438,7 +440,8 @@ pub fn render_feed(
                 StudioMem.msg_sel_dragging = 0;
                 feed_text_clicked = true;
               } else {
-                let same_m = StudioMem.last_msg_click_ptr == text_ptr && (tick - StudioMem.last_msg_click_tick) <= 26 && hit_i >= StudioMem.last_msg_click_idx - 2 && hit_i <= StudioMem.last_msg_click_idx + 2;
+                let now_ms = ui_now_ms();
+                let same_m = StudioMem.last_msg_click_ptr == text_ptr && now_ms >= StudioMem.last_msg_click_ms && (now_ms - StudioMem.last_msg_click_ms) <= 450 && hit_i >= StudioMem.last_msg_click_idx - 2 && hit_i <= StudioMem.last_msg_click_idx + 2;
                 if same_m && StudioMem.msg_click_count == 1 {
                   StudioMem.msg_click_count = 2;
                   select_word_in_msg(text_ptr, hit_i);
@@ -452,7 +455,7 @@ pub fn render_feed(
                   StudioMem.msg_sel_focus = hit_i;
                   StudioMem.msg_sel_dragging = 1;
                 }
-                StudioMem.last_msg_click_tick = tick;
+                StudioMem.last_msg_click_ms = now_ms;
                 StudioMem.last_msg_click_ptr = text_ptr;
                 StudioMem.last_msg_click_idx = hit_i;
                 StudioMem.sel_anchor = StudioMem.cursor_pos;
@@ -521,7 +524,7 @@ pub fn render_feed(
           let fb = StudioMem.msg_meta[mi].feedback_pack;
 
           // Copy Icon Button
-          let is_copied_btn = StudioMem.copy_toast_ticks > 0 && StudioMem.copy_toast_ptr == text_ptr;
+          let is_copied_btn = copy_toast_is_active(text_ptr);
           let cp_hov = point_in_rect(mx, my, cp_x, by_i, btn_s, btn_s) && can_sel_feed && in_feed_box;
           let cp_bg = if is_copied_btn { col_surf(th) } else if cp_hov { col_surf2(th) } else { col_bg(th) };
           if cp_hov {

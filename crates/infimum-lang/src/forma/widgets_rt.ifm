@@ -196,10 +196,12 @@ pub fn __forma_text_input(
     mem_store(SYS_FORMA_DRAG_ID_WORD, wid);
     mem_store(SYS_FORMA_CARET_POS_WORD, caret);
     mem_store(SYS_FORMA_SEL_ANCHOR_WORD, anchor);
+    mem_store(SYS_FORMA_CARET_RESET_MS_WORD, mem_load(SYS_TIME_MS_WORD));
   } else if m_down != 0 && drag_id == wid && focus_id == wid {
     let drag_rel = mem_load(SYS_FORMA_MX_WORD) - (rx + pad_x) + scroll_x;
     caret = __fw_text_hit_test(buf_addr, cur_len, mask_in, sz, st, drag_rel);
     mem_store(SYS_FORMA_CARET_POS_WORD, caret);
+    mem_store(SYS_FORMA_CARET_RESET_MS_WORD, mem_load(SYS_TIME_MS_WORD));
   } else if m_down == 0 && drag_id == wid {
     drag_id = 0;
     mem_store(SYS_FORMA_DRAG_ID_WORD, 0);
@@ -341,6 +343,9 @@ pub fn __forma_text_input(
     anchor = clamp_i64(anchor, 0, cur_len);
     mem_store(SYS_FORMA_CARET_POS_WORD, caret);
     mem_store(SYS_FORMA_SEL_ANCHOR_WORD, anchor);
+    if key_char != 0 || key_special != 0 {
+      mem_store(SYS_FORMA_CARET_RESET_MS_WORD, mem_load(SYS_TIME_MS_WORD));
+    }
   }
 
   let is_focused = focus_id == wid;
@@ -419,10 +424,25 @@ pub fn __forma_text_input(
     caret_x = clamp_i64(rx + pad_x + caret_px - eff_scroll, rx + pad_x, max_x);
   }
 
-  let tick = mem_load(SYS_FORMA_TICK_WORD);
-  if is_focused && ((tick / 30) % 2 == 0) {
-    let ch_h = clamp_i64(sz + 4, 12, rh - 6);
-    ui_rect(caret_x, ry + (rh - ch_h) / 2, 2, ch_h, 1, 0, 0, accent, 0, clip_id);
+  if is_focused {
+    let now_ms = mem_load(SYS_TIME_MS_WORD);
+    let show_caret = if now_ms > 0 {
+      let reset_ms = mem_load(SYS_FORMA_CARET_RESET_MS_WORD);
+      let age = if now_ms >= reset_ms { now_ms - reset_ms } else { 0 };
+      let rem = clamp_i64(530 - (age % 530), 16, 530);
+      let cur_w = mem_load(SYS_NEXT_WAKEUP_MS_WORD);
+      if cur_w >= 0 && (cur_w == 0 || rem < cur_w) {
+        mem_store(SYS_NEXT_WAKEUP_MS_WORD, rem);
+      }
+      age < 530 || ((age / 530) % 2) == 0
+    } else {
+      let tick = mem_load(SYS_FORMA_TICK_WORD);
+      ((tick / 30) % 2) == 0
+    };
+    if show_caret {
+      let ch_h = clamp_i64(sz + 4, 12, rh - 6);
+      ui_rect(caret_x, ry + (rh - ch_h) / 2, 2, ch_h, 1, 0, 0, accent, 0, clip_id);
+    }
   }
   ev
 }

@@ -45,3 +45,39 @@ pub fn emit_cost_in_currency(x: i64, y: i64, milli_ils: i64, cur_id: i64, size: 
   cx += ui_glyph(cx, y, sym, size, style, rgba, clip);
   cx - x
 }
+
+// Monotonic host clock in ms, with graceful fallback to frame ticks on legacy/headless hosts.
+pub fn ui_now_ms() -[Mem]-> i64 {
+  let t = host_time_ms();
+  if t > 0 { t } else { StudioMem.tick * 16 }
+}
+
+// Reset composer caret blink phase to solid-ON (called on every key, arrow, click, or paste).
+pub fn touch_composer_caret() -[Mem]-> unit {
+  StudioMem.in_caret_reset_ms = ui_now_ms();
+}
+
+pub fn set_copy_toast(ptr: i64, dur_ms: i64) -[Mem]-> unit {
+  StudioMem.copy_toast_ptr = ptr;
+  StudioMem.copy_toast_until_ms = ui_now_ms() + dur_ms;
+}
+
+pub fn copy_toast_any_active() -[Mem]-> bool {
+  let now = ui_now_ms();
+  let until = StudioMem.copy_toast_until_ms;
+  if until > now {
+    let rem = clamp_i64(until - now, 16, 2000);
+    ui_request_wakeup(rem);
+    true
+  } else {
+    false
+  }
+}
+
+pub fn copy_toast_is_active(ptr: i64) -[Mem]-> bool {
+  if StudioMem.copy_toast_ptr != ptr {
+    false
+  } else {
+    copy_toast_any_active()
+  }
+}
