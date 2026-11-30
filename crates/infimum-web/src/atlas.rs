@@ -306,6 +306,10 @@ pub struct DynamicGlyphCache {
     #[cfg(not(target_arch = "wasm32"))]
     fallback_fonts: Vec<Font>,
     #[cfg(not(target_arch = "wasm32"))]
+    cjk_fonts_loaded: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    cjk_font_files: Vec<Vec<u8>>,
+    #[cfg(not(target_arch = "wasm32"))]
     emoji_font_loaded: bool,
     #[cfg(not(target_arch = "wasm32"))]
     emoji_font_bytes: Option<Vec<u8>>,
@@ -331,6 +335,10 @@ impl DynamicGlyphCache {
             fonts_loaded: false,
             #[cfg(not(target_arch = "wasm32"))]
             fallback_fonts: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            cjk_fonts_loaded: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            cjk_font_files: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             emoji_font_loaded: false,
             #[cfg(not(target_arch = "wasm32"))]
@@ -463,13 +471,21 @@ impl DynamicGlyphCache {
             return;
         }
         self.emoji_font_loaded = true;
-        let mut candidates: Vec<String> = vec![
+        let candidates: Vec<String> = vec![
             "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf".to_string(),
             "/usr/share/fonts/noto/NotoColorEmoji.ttf".to_string(),
             "/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf".to_string(),
             "/System/Library/Fonts/Apple Color Emoji.ttc".to_string(),
             win_font("seguiemj.ttf"),
         ];
+        for p in &candidates {
+            if let Ok(bytes) = fs::read(p) {
+                if skrifa::FontRef::from_index(&bytes, 0).is_ok() {
+                    self.emoji_font_bytes = Some(bytes);
+                    return;
+                }
+            }
+        }
         #[cfg(target_os = "linux")]
         {
             if let Ok(out) = std::process::Command::new("fc-match")
@@ -479,16 +495,12 @@ impl DynamicGlyphCache {
                 if out.status.success() {
                     let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
                     if !p.is_empty() && !candidates.contains(&p) {
-                        candidates.insert(0, p);
+                        if let Ok(bytes) = fs::read(&p) {
+                            if skrifa::FontRef::from_index(&bytes, 0).is_ok() {
+                                self.emoji_font_bytes = Some(bytes);
+                            }
+                        }
                     }
-                }
-            }
-        }
-        for p in candidates {
-            if let Ok(bytes) = fs::read(&p) {
-                if skrifa::FontRef::from_index(&bytes, 0).is_ok() {
-                    self.emoji_font_bytes = Some(bytes);
-                    break;
                 }
             }
         }
@@ -597,8 +609,13 @@ impl DynamicGlyphCache {
             return;
         }
         self.fonts_loaded = true;
+        // Fast tier only: compact vector fonts (<= 2.5 MB) for Latin Extended, Symbols,
+        // Hebrew, Arabic, Greek. Large CJK collections (15-25 MB TTCs) are NOT parsed
+        // eagerly via `fontdue` (which expands 65k+ CFF glyphs into ~450 MB RAM each
+        // and stalls the UI thread for seconds); instead they are loaded lazily on
+        // demand via zero-copy `skrifa` in `rasterize_skrifa_cjk_tile`.
         let mut paths: Vec<String> = vec![
-            // Linux: broad Unicode, Hebrew, Arabic, Greek, Symbols, CJK
+            // Linux: broad Unicode, Symbols, Hebrew, Arabic, Greek
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf".to_string(),
             "/usr/share/fonts/TTF/DejaVuSans.ttf".to_string(),
             "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf".to_string(),
@@ -607,29 +624,36 @@ impl DynamicGlyphCache {
             "/usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf".to_string(),
             "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf".to_string(),
             "/usr/share/fonts/truetype/freefont/FreeSans.ttf".to_string(),
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc".to_string(),
-            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc".to_string(),
-            "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc".to_string(),
-            "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf".to_string(),
-            "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc".to_string(),
-            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc".to_string(),
             // macOS
-            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf".to_string(),
             "/System/Library/Fonts/Supplemental/ArialHB.ttc".to_string(),
-            "/System/Library/Fonts/PingFang.ttc".to_string(),
-            "/System/Library/Fonts/Hiragino Sans GB.ttc".to_string(),
             "/System/Library/Fonts/HelveticaNeue.ttc".to_string(),
             // Windows
             win_font("segoeui.ttf"),
             win_font("arial.ttf"),
-            win_font("msyh.ttc"),
-            win_font("simsun.ttc"),
-            win_font("malgun.ttf"),
             win_font("seguisym.ttf"),
         ];
+        let mut has_hebrew = false;
+        let mut has_arabic = false;
+        for p in &paths {
+            if std::path::Path::new(p).exists() {
+                if p.contains("Hebrew") || p.contains("ArialHB") {
+                    has_hebrew = true;
+                }
+                if p.contains("Arabic") {
+                    has_arabic = true;
+                }
+            }
+        }
         #[cfg(target_os = "linux")]
         {
-            for query in [":lang=he", ":lang=zh-cn", ":lang=ar"] {
+            let mut queries = Vec::new();
+            if !has_hebrew {
+                queries.push(":lang=he");
+            }
+            if !has_arabic {
+                queries.push(":lang=ar");
+            }
+            for query in queries {
                 if let Ok(out) = std::process::Command::new("fc-match")
                     .args(["-f", "%{file}\n", query])
                     .output()
@@ -649,22 +673,112 @@ impl DynamicGlyphCache {
             if !seen.insert(path.clone()) {
                 continue;
             }
+            if let Ok(meta) = fs::metadata(&path) {
+                if meta.len() > 2_500_000 {
+                    continue;
+                }
+            }
             if let Ok(bytes) = fs::read(&path) {
-                let indices: &[u32] = if path.ends_with(".ttc") { &[0, 2] } else { &[0] };
-                for &idx in indices {
-                    let settings = FontSettings {
-                        collection_index: idx,
-                        ..FontSettings::default()
-                    };
-                    if let Ok(font) = Font::from_bytes(bytes.clone(), settings) {
-                        self.fallback_fonts.push(font);
-                    }
+                if let Ok(font) = Font::from_bytes(bytes, FontSettings::default()) {
+                    self.fallback_fonts.push(font);
                 }
             }
         }
         if let Ok(emb) = Font::from_bytes(EMBEDDED_FALLBACK_FONT, FontSettings::default()) {
             self.fallback_fonts.push(emb);
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn ensure_cjk_fonts(&mut self) {
+        if self.cjk_fonts_loaded {
+            return;
+        }
+        self.cjk_fonts_loaded = true;
+        let candidates: Vec<String> = vec![
+            // Linux CJK collections (zero-copy via skrifa — never parsed eagerly)
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc".to_string(),
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc".to_string(),
+            "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc".to_string(),
+            "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf".to_string(),
+            "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc".to_string(),
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc".to_string(),
+            // macOS
+            "/System/Library/Fonts/PingFang.ttc".to_string(),
+            "/System/Library/Fonts/Hiragino Sans GB.ttc".to_string(),
+            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf".to_string(),
+            // Windows
+            win_font("msyh.ttc"),
+            win_font("simsun.ttc"),
+            win_font("malgun.ttf"),
+        ];
+        for p in &candidates {
+            if let Ok(bytes) = fs::read(p) {
+                if skrifa::FontRef::from_index(&bytes, 0).is_ok() {
+                    self.cjk_font_files.push(bytes);
+                    return;
+                }
+            }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            if let Ok(out) = std::process::Command::new("fc-match")
+                .args(["-f", "%{file}\n", ":lang=zh-cn"])
+                .output()
+            {
+                if out.status.success() {
+                    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if !p.is_empty() {
+                        if let Ok(bytes) = fs::read(&p) {
+                            if skrifa::FontRef::from_index(&bytes, 0).is_ok() {
+                                self.cjk_font_files.push(bytes);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn rasterize_skrifa_cjk_tile(&mut self, ch: char, style: u8) -> Option<[u8; 4096]> {
+        use skrifa::instance::{LocationRef, Size};
+        use skrifa::outline::DrawSettings;
+        use skrifa::MetadataProvider;
+
+        self.ensure_cjk_fonts();
+        let px_size = 48.0f32;
+        let size = Size::new(px_size);
+        let loc = LocationRef::default();
+        for bytes in &self.cjk_font_files {
+            // Prefer index 2 (Simplified Chinese SC in NotoSansCJK.ttc), then 0, 1, 3.
+            for idx in [2u32, 0, 1, 3] {
+                let Ok(font) = skrifa::FontRef::from_index(bytes, idx) else {
+                    continue;
+                };
+                let Some(gid) = font.charmap().map(ch) else {
+                    continue;
+                };
+                if gid.to_u32() == 0 {
+                    continue;
+                }
+                let outlines = font.outline_glyphs();
+                let Some(outline) = outlines.get(gid) else {
+                    continue;
+                };
+                let mut pen = SkrifaScanlinePen::default();
+                let settings = DrawSettings::unhinted(size, loc);
+                if outline.draw(settings, &mut pen).is_err() || pen.edges.is_empty() {
+                    continue;
+                }
+                let adv = font
+                    .glyph_metrics(size, loc)
+                    .advance_width(gid)
+                    .unwrap_or(px_size);
+                return Some(pen.rasterize_64x64(adv, style == 1));
+            }
+        }
+        None
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -682,6 +796,9 @@ impl DynamicGlyphCache {
             }
         }
         let Some(font_idx) = chosen else {
+            if let Some(cjk_tile) = self.rasterize_skrifa_cjk_tile(ch, style) {
+                return cjk_tile;
+            }
             for y in 12..50 {
                 for x in 10..42 {
                     if y == 12 || y == 49 || x == 10 || x == 41 {
@@ -799,6 +916,184 @@ impl DynamicGlyphCache {
             }
         }
         CanvasTile::Mono(tile)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+struct SkrifaScanlinePen {
+    edges: Vec<(f32, f32, f32, f32)>,
+    cur_x: f32,
+    cur_y: f32,
+    start_x: f32,
+    start_y: f32,
+    has_start: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl SkrifaScanlinePen {
+    fn push_edge(&mut self, x0: f32, y0: f32, x1: f32, y1: f32) {
+        if (y1 - y0).abs() > 1e-4 {
+            self.edges.push((x0, y0, x1, y1));
+        }
+    }
+
+    fn rasterize_64x64(&self, advance: f32, bold: bool) -> [u8; 4096] {
+        let mut tile = [0u8; 4096];
+        if self.edges.is_empty() {
+            return tile;
+        }
+        let mut min_x = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        for &(x0, y0, x1, y1) in &self.edges {
+            min_x = min_x.min(x0).min(x1);
+            max_x = max_x.max(x0).max(x1);
+            min_y = min_y.min(y0).min(y1);
+            max_y = max_y.max(y0).max(y1);
+        }
+        let gw = (max_x - min_x).max(1.0);
+        let gh = (max_y - min_y).max(1.0);
+        let fit_scale = (56.0 / gw).min(54.0 / gh).min(1.0);
+        let mut base_y = 50.0f32;
+        let top_y = base_y - max_y * fit_scale;
+        let bot_y = base_y - min_y * fit_scale;
+        if top_y < 2.0 {
+            base_y += 2.0 - top_y;
+        } else if bot_y > 62.0 {
+            base_y -= bot_y - 62.0;
+        }
+        let left_margin = if advance > gw {
+            ((64.0 - gw * fit_scale) * 0.5).clamp(2.0, 12.0)
+        } else {
+            ((64.0 - gw * fit_scale) * 0.5).max(2.0)
+        };
+        let off_x = left_margin - min_x * fit_scale;
+
+        let mut xings: Vec<(f32, i32)> = Vec::with_capacity(32);
+        const SUB_Y: usize = 4;
+        for py in 0..64usize {
+            let mut row_cov = [0u16; 64];
+            for sy in 0..SUB_Y {
+                let y = py as f32 + (sy as f32 + 0.5) / (SUB_Y as f32);
+                xings.clear();
+                for &(ex0, ey0, ex1, ey1) in &self.edges {
+                    let sy0 = base_y - ey0 * fit_scale;
+                    let sy1 = base_y - ey1 * fit_scale;
+                    let (dir, y_lo, y_hi, x_lo, x_hi) = if sy0 < sy1 {
+                        (1i32, sy0, sy1, off_x + ex0 * fit_scale, off_x + ex1 * fit_scale)
+                    } else {
+                        (-1i32, sy1, sy0, off_x + ex1 * fit_scale, off_x + ex0 * fit_scale)
+                    };
+                    if y >= y_lo && y < y_hi {
+                        let t = (y - y_lo) / (y_hi - y_lo);
+                        xings.push((x_lo + t * (x_hi - x_lo), dir));
+                    }
+                }
+                if xings.len() < 2 {
+                    continue;
+                }
+                xings.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mut winding = 0i32;
+                for pair in xings.windows(2) {
+                    winding += pair[0].1;
+                    if winding != 0 {
+                        let x_start = pair[0].0;
+                        let x_end = pair[1].0;
+                        if x_end > x_start {
+                            let p0 = (x_start.floor() as isize).clamp(0, 64) as usize;
+                            let p1 = (x_end.ceil() as isize).clamp(0, 64) as usize;
+                            for (px, cov) in row_cov.iter_mut().enumerate().take(p1).skip(p0) {
+                                let lo = x_start.max(px as f32);
+                                let hi = x_end.min((px + 1) as f32);
+                                if hi > lo {
+                                    *cov = (*cov).saturating_add(((hi - lo) * 255.0).round() as u16);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for (px, &cov) in row_cov.iter().enumerate() {
+                tile[py * 64 + px] = (cov / (SUB_Y as u16)).min(255) as u8;
+            }
+        }
+        if bold {
+            for py in 0..64usize {
+                for px in (1..64usize).rev() {
+                    let idx = py * 64 + px;
+                    let left = tile[idx - 1];
+                    if left > tile[idx] {
+                        tile[idx] = tile[idx].saturating_add(left / 2);
+                    }
+                }
+            }
+        }
+        tile
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl skrifa::outline::OutlinePen for SkrifaScanlinePen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.cur_x = x;
+        self.cur_y = y;
+        self.start_x = x;
+        self.start_y = y;
+        self.has_start = true;
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.push_edge(self.cur_x, self.cur_y, x, y);
+        self.cur_x = x;
+        self.cur_y = y;
+    }
+    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+        let (x0, y0) = (self.cur_x, self.cur_y);
+        const STEPS: usize = 6;
+        let mut px = x0;
+        let mut py = y0;
+        for i in 1..=STEPS {
+            let t = i as f32 / STEPS as f32;
+            let mt = 1.0 - t;
+            let nx = mt * mt * x0 + 2.0 * mt * t * cx0 + t * t * x;
+            let ny = mt * mt * y0 + 2.0 * mt * t * cy0 + t * t * y;
+            self.push_edge(px, py, nx, ny);
+            px = nx;
+            py = ny;
+        }
+        self.cur_x = x;
+        self.cur_y = y;
+    }
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        let (x0, y0) = (self.cur_x, self.cur_y);
+        const STEPS: usize = 8;
+        let mut px = x0;
+        let mut py = y0;
+        for i in 1..=STEPS {
+            let t = i as f32 / STEPS as f32;
+            let mt = 1.0 - t;
+            let nx = mt * mt * mt * x0
+                + 3.0 * mt * mt * t * cx0
+                + 3.0 * mt * t * t * cx1
+                + t * t * t * x;
+            let ny = mt * mt * mt * y0
+                + 3.0 * mt * mt * t * cy0
+                + 3.0 * mt * t * t * cy1
+                + t * t * t * y;
+            self.push_edge(px, py, nx, ny);
+            px = nx;
+            py = ny;
+        }
+        self.cur_x = x;
+        self.cur_y = y;
+    }
+    fn close(&mut self) {
+        if self.has_start {
+            self.push_edge(self.cur_x, self.cur_y, self.start_x, self.start_y);
+            self.cur_x = self.start_x;
+            self.cur_y = self.start_y;
+        }
     }
 }
 

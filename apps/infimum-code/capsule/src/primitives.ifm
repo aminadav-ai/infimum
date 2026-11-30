@@ -27,29 +27,6 @@ pub fn emit_line_ptr(x: i64, y: i64, ptr: i64, size: i64, style: i64, rgba: i64,
   cx - x
 }
 
-pub fn emit_cost_in_currency(x: i64, y: i64, milli_ils: i64, cur_id: i64, size: i64, style: i64, rgba: i64, clip: i64) -[Mem]-> i64 {
-  let hundredths = match cur_id {
-    Currency::Usd => (milli_ils * 10) / 365,
-    Currency::Eur => (milli_ils * 10) / 395,
-    Currency::Cny => (milli_ils * 725) / 3650,
-    Currency::Rub => (milli_ils * 9000) / 3650,
-    _ => milli_ils / 10,
-  };
-  let v = max_i64(hundredths, 0);
-  let mut cx = x;
-  cx += fmt_fixed_2(cx, y, v, size, style, rgba, clip);
-  cx += ui_glyph(cx, y, ' ', size, style, rgba, clip);
-  let sym = match cur_id {
-    Currency::Usd => '$',
-    Currency::Eur => 8364,
-    Currency::Cny => 165,
-    Currency::Rub => 8381,
-    _ => 8362,
-  };
-  cx += ui_glyph(cx, y, sym, size, style, rgba, clip);
-  cx - x
-}
-
 // Monotonic host clock in ms, with graceful fallback to frame ticks on legacy/headless hosts.
 pub fn ui_now_ms() -[Mem]-> i64 {
   let t = host_time_ms();

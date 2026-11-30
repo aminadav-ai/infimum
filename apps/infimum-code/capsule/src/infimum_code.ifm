@@ -276,7 +276,6 @@ fn handle_keyboard(key_char: i64, key_special: i64) -[Mem, Net]-> unit {
   } else if StudioMem.settings_open == 1 {
     if key_special == KeySpecial::Escape {
       StudioMem.settings_open = 0;
-      StudioMem.cur_dd_open = 0;
       forma_set_focus(0);
     }
   } else {
@@ -290,7 +289,7 @@ fn handle_keyboard(key_char: i64, key_special: i64) -[Mem, Net]-> unit {
           start_gemini_async();
         },
         KeySpecial::Escape => {
-          if StudioMem.model_dd_open == 0 && StudioMem.cur_dd_open == 0 && StudioMem.ctx_open == 0 {
+          if StudioMem.model_dd_open == 0 && StudioMem.ctx_open == 0 {
             clear_msg_sel();
           }
         },

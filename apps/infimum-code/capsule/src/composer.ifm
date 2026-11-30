@@ -298,13 +298,6 @@ pub fn draw_composer_model_chip(rx: i64, ry: i64, rw: i64, rh: i64, clip_id: i64
   icon_chevron_down(rx + 8 + ml_w + 10, ry + rh / 2 + 1, ui_sz, if dd_open { col_accent() } else { col_muted(th) }, clip_id);
 }
 
-pub fn draw_composer_cost_pill(rx: i64, ry: i64, _rw: i64, rh: i64, clip_id: i64) -[Mem]-> unit {
-  let th = StudioMem.theme;
-  let sm_sz = sf(12);
-  let cur_id = clamp_i64(StudioMem.currency_id, 0, 2);
-  emit_cost_in_currency(rx + 10, ry + (rh - sm_sz) / 2, StudioMem.total_milli_ils, cur_id, sm_sz, 2, col_muted(th), clip_id);
-}
-
 pub fn provider_menu_label(p: i64) -> str {
   match p {
     0 => "Google Gemini (7)",
@@ -471,17 +464,14 @@ pub forma ComposerCard(
   img_bar_h: i64,
   tb_btn_h: i64,
   chip_w: i64,
-  pill_w: i64,
   bg_surf: i64,
   bg_surf2: i64,
-  bg_bg: i64,
-  col_brd: i64,
   col_acc: i64,
   bg_send: i64,
   send_lbl: str,
   col_white: i64
 )
-  req col_w >= 360 && box_h >= img_bar_h + tb_btn_h + 36 && img_bar_h >= 0 && tb_btn_h >= 32 && tb_btn_h <= 48 && chip_w >= 120 && pill_w >= 64 && col_w >= tb_btn_h + chip_w + pill_w + 80
+  req col_w >= 360 && box_h >= img_bar_h + tb_btn_h + 36 && img_bar_h >= 0 && tb_btn_h >= 32 && tb_btn_h <= 48 && chip_w >= 120 && col_w >= tb_btn_h + chip_w + 80
   -[Mem]-> i64
 {
   Box(x: col_x, y: box_y, w: col_w, h: box_h, radius: 12, border: 1, shadow: 6, bg: bg_surf, border_col: col_acc, pad_x: 10, pad_y: 6) {
@@ -500,9 +490,6 @@ pub forma ComposerCard(
           Slot(render: draw_composer_model_chip)
         }
         Spacer(grow: 1)
-        Box(w: pill_w, h: tb_btn_h - 4, radius: 12, bg: bg_bg, border: 1, border_col: col_brd) {
-          Slot(render: draw_composer_cost_pill)
-        }
         Button(id: 204, w: 32, h: 32, radius: 16, bg: bg_send, hover_bg: bg_send, align: center, on_click: CompAct::SendOrStop) {
           Text(send_lbl, size: 17, style: 1, color: col_white, align: center, shrink: 1)
         }
@@ -545,9 +532,7 @@ pub fn render_composer(
   let safe_box_h = clamp_i64(box_h, safe_img_h + tb_btn_h + 36, 600);
 
   let avail_row = safe_col_w - tb_btn_h - 80;
-  let pill_max = if avail_row - 120 < 130 { avail_row - 120 } else { 130 };
-  let pill_w = clamp_i64((80 * scale) / 100, 64, pill_max);
-  let chip_max = if avail_row - pill_w < 320 { avail_row - pill_w } else { 320 };
+  let chip_max = if avail_row < 320 { avail_row } else { 320 };
   let chip_w = clamp_i64((232 * scale) / 100, 120, chip_max);
   let running = StudioMem.ai_running == 1;
 
@@ -559,8 +544,8 @@ pub fn render_composer(
 
   let send_lbl = if running { "■" } else { "→" };
   let act = ComposerCard(
-    col_x, box_y, safe_col_w, safe_box_h, safe_img_h, tb_btn_h, chip_w, pill_w,
-    col_surf(th), col_surf2(th), col_bg(th), col_border(th), col_accent(),
+    col_x, box_y, safe_col_w, safe_box_h, safe_img_h, tb_btn_h, chip_w,
+    col_surf(th), col_surf2(th), col_accent(),
     if running { col_red() } else { col_accent() },
     send_lbl, pack_rgba(255, 255, 255, 255)
   );

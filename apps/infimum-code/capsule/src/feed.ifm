@@ -502,15 +502,12 @@ pub fn render_feed(
         let ic_off = (btn_s - ic_sz) / 2;
         if fy + btn_s + 8 >= vis_y0 && fy - 12 <= vis_y1 {
           let el_t = StudioMem.msg_meta[mi].elapsed_tenths;
-          let cm_v = StudioMem.msg_meta[mi].cost_milli;
           let tok_v = StudioMem.msg_meta[mi].tokens;
           let by_i = fy;
           let ty_f = by_i + (btn_s - ftr_sz) / 2;
           let mut fx = col_x + 14;
           if tok_v > 0 {
             fx += fmt_dur_loc(fx, ty_f, el_t, ftr_sz, col_muted(th), col_muted(th), ClipId::Feed);
-            fx += ui_text(fx + 2, ty_f, " • ", ftr_sz, 0, col_muted(th), ClipId::Feed);
-            fx += emit_cost_in_currency(fx, ty_f, cm_v, cur_id, ftr_sz, 2, col_muted(th), ClipId::Feed);
             fx += ui_text(fx + 2, ty_f, " • ", ftr_sz, 0, col_muted(th), ClipId::Feed);
             let tok_unit = t3(" tok", " ток.", " 词元");
             let tw_n = ui_int(fx, ty_f, tok_v, ftr_sz, 0, col_muted(th), ClipId::Feed);

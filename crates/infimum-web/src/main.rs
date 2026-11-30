@@ -336,6 +336,7 @@ impl InfimumWebApp {
         // Explicitly destroy wgpu surface & device before releasing the Wayland window.
         self.gpu = None;
         self.window = None;
+        event_loop.set_control_flow(ControlFlow::Poll);
         event_loop.exit();
     }
 

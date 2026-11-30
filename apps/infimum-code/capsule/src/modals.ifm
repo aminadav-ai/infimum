@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Infimum-Commercial
 //
 // Native Modals & Overlays built on Infimum.Forma:
-//   - SettingsModal (with deferred Overlay for Currency Dropdown)
+//   - SettingsModal (theme, language, scale, API keys, storage/dev controls)
 //   - ConfirmDeleteModal (project / conversation delete confirmation)
 //   - ContextMenuOverlay (right-click clipboard menu)
 
@@ -19,13 +19,6 @@ pub enum SetAct {
   Close = 301,
   Theme = 302,
   ScaleChanged = 303,
-  CurDd = 305,
-  ResetSpend = 306,
-  CurIls = 310,
-  CurUsd = 311,
-  CurEur = 312,
-  CurCny = 313,
-  CurRub = 314,
   SaveKey = 320,
   TestKey = 321,
   ExportBackup = 330,
@@ -67,16 +60,6 @@ fn draw_settings_scale_val(rx: i64, ry: i64, _rw: i64, rh: i64, clip_id: i64) -[
   let scale = StudioMem.font_scale_pct;
   let s_l = 15;
   ui_fmt(rx + 2, ry + (rh - s_l) / 2, "{scale}%", s_l, 1, col_accent(), clip_id);
-}
-
-fn draw_settings_row_currency(rx: i64, ry: i64, _rw: i64, _rh: i64, clip_id: i64) -[Mem]-> unit {
-  let th = StudioMem.theme;
-  let s_l = sf(14);
-  let s_s = sf(12);
-  let cur_id = StudioMem.currency_id;
-  ui_text(rx + 2, ry + 2, t3("API spend & currency", "Расход и валюта API", "API 费用与货币"), s_l, 1, col_text(th), clip_id);
-  let cw = ui_text(rx + 2, ry + s_l + 6, t3("Session: ", "Сессия: ", "本次会话："), s_s, 0, col_muted(th), clip_id);
-  emit_cost_in_currency(rx + 2 + cw, ry + s_l + 6, StudioMem.total_milli_ils, cur_id, s_s, 2, col_emerald(), clip_id);
 }
 
 fn draw_settings_row_theme_lbl(rx: i64, ry: i64, _rw: i64, _rh: i64, clip_id: i64) -[Mem]-> unit {
@@ -121,29 +104,6 @@ fn draw_settings_row_turbo_lbl(rx: i64, ry: i64, _rw: i64, _rh: i64, clip_id: i6
   ui_text(rx + 2, ry + 20, t3("Enables Dev, skips confirmations, doubles step limit", "Включает Dev, снимает подтверждения и удваивает лимит шагов", "开启 Dev、跳过确认并加倍步数上限"), 13, 0, col_muted(th), clip_id);
 }
 
-fn draw_settings_cur_btn(rx: i64, ry: i64, rw: i64, rh: i64, clip_id: i64) -[Mem]-> unit {
-  let th = StudioMem.theme;
-  let s_l = sf(14);
-  let cur_id = StudioMem.currency_id;
-  ui_text(rx + 10, ry + (rh - s_l) / 2, currency_short_label(cur_id), s_l, 1, col_text(th), clip_id);
-  icon_chevron_down(rx + rw - 14, ry + rh / 2 + 1, s_l, if StudioMem.cur_dd_open == 1 { col_accent() } else { col_muted(th) }, clip_id);
-}
-
-forma CurOpt(
-  w: i64, h: i64, lbl: str, is_sel: bool, act: i64,
-  bg_surf: i64, bg_surf2: i64, col_txt: i64, col_acc: i64, col_ok: i64, s_l: i64
-)
-  req w >= 80 && h >= 24 && s_l >= 10 && s_l <= 20
-  -[Mem]-> i64
-{
-  Button(w: w, h: h, radius: 5, bg: bg_surf, hover_bg: bg_surf2, pad_x: 8, align: center, on_click: act) {
-    Row(align: center) {
-      Text(lbl, grow: 1, size: s_l, style: if is_sel { 1 } else { 0 }, color: if is_sel { col_acc } else { col_txt }, overflow: ellipsis)
-      Text(if is_sel { "✓" } else { "" }, w: 16, size: s_l, style: 1, color: col_ok, align: end, shrink: 1)
-    }
-  }
-}
-
 fn draw_settings_api_keys_header(rx: i64, ry: i64, rw: i64, _rh: i64, clip_id: i64) -[Mem]-> unit {
   let th = StudioMem.theme;
   let s_l = sf(13);
@@ -151,7 +111,7 @@ fn draw_settings_api_keys_header(rx: i64, ry: i64, rw: i64, _rh: i64, clip_id: i
   let mx = StudioMem.frame_mx;
   let my = StudioMem.frame_my;
   let m_clicked = StudioMem.frame_m_clicked;
-  let can_click = StudioMem.cur_dd_open == 0;
+  let can_click = true;
   let sel_p = clamp_i64(StudioMem.keys_sel_prov, 0, 6);
 
   ui_text(
@@ -244,13 +204,7 @@ forma SettingsModal(
   s_bh: i64,
   tbtn_w: i64,
   seg_w: i64,
-  cur_w: i64,
   rst_w: i64,
-  cdd_x: i64,
-  cdd_y: i64,
-  cdd_w: i64,
-  cdd_rh: i64,
-  cur_dd_open: bool,
   col_scrim: i64,
   bg_surf: i64,
   bg_surf2: i64,
@@ -260,7 +214,6 @@ forma SettingsModal(
   col_mut: i64,
   col_acc: i64,
   col_ok: i64,
-  cur_id: i64,
   s_h: i64,
   s_l: i64,
   s_s: i64,
@@ -280,14 +233,13 @@ forma SettingsModal(
   col_turbo: i64,
   lang_id: i64,
   title_lbl: str,
-  rst_lbl: str,
   save_lbl: str,
   test_lbl: str,
   exp_lbl: str,
   imp_lbl: str,
   cmp_lbl: str
 )
-  req vw >= 680 && vh >= 460 && mw >= 460 && mh >= 660 && row_h >= 40 && row_h <= 56 && s_bh >= 28 && s_bh <= 40 && row_h >= s_bh && tbtn_w >= 110 && tbtn_w <= 170 && seg_w >= 120 && seg_w <= 220 && cur_w >= 86 && cur_w <= 130 && rst_w >= 76 && rst_w <= 110 && cdd_w >= 118 && cdd_rh >= 28 && cdd_rh <= 44 && s_h >= 12 && s_h <= 24 && s_l >= 10 && s_l <= 20 && s_s >= 10 && s_s <= 18 && mh >= 7 * row_h + s_bh + s_s + 300
+  req vw >= 680 && vh >= 460 && mw >= 460 && mh >= 610 && row_h >= 40 && row_h <= 56 && s_bh >= 28 && s_bh <= 40 && row_h >= s_bh && tbtn_w >= 110 && tbtn_w <= 170 && seg_w >= 120 && seg_w <= 220 && rst_w >= 76 && rst_w <= 110 && s_h >= 12 && s_h <= 24 && s_l >= 10 && s_l <= 20 && s_s >= 10 && s_s <= 18 && mh >= 6 * row_h + s_bh + s_s + 290
   -[Mem]-> i64
 {
   Box(x: 0, y: 0, w: vw, h: vh, bg: col_scrim) {
@@ -334,30 +286,6 @@ forma SettingsModal(
             Box(w: 52, h: s_bh) {
               Slot(render: draw_settings_scale_val)
             }
-          }
-        }
-        Row(h: row_h, gap: 8, align: center) {
-          Box(grow: 1, h: row_h) {
-            Slot(render: draw_settings_row_currency)
-          }
-          Dropdown(id: 305, w: cur_w, h: s_bh, radius: 7, bg: bg_surf2, hover_bg: col_brd, border: 1, border_col: col_brd, on_click: SetAct::CurDd) {
-            Slot(render: draw_settings_cur_btn)
-            Overlay(x: cdd_x, y: cdd_y, w: cdd_w, h: cdd_rh * 5 + 10, radius: 8, bg: bg_surf, border: 1, border_col: col_brd, shadow: 14, pad_x: 4, pad_y: 5, visible: cur_dd_open) {
-              Col(gap: 0) {
-                for ci in 0..5 {
-                  CurOpt(
-                    cdd_w - 8, cdd_rh,
-                    currency_menu_label(ci),
-                    cur_id == ci,
-                    SetAct::CurIls + ci,
-                    bg_surf, bg_surf2, col_txt, col_acc, col_ok, s_l
-                  )
-                }
-              }
-            }
-          }
-          Button(id: 306, w: rst_w, h: s_bh, pad_x: 6, radius: 7, bg: bg_surf2, hover_bg: col_brd, border: 1, border_col: col_brd, align: center, on_click: SetAct::ResetSpend) {
-            Text(rst_lbl, size: s_s, style: 1, color: col_mut, align: center, shrink: 1, overflow: ellipsis)
           }
         }
         Box(grow: 1, pad_x: 12, pad_y: 10, radius: 8, bg: bg_bg, border: 1, border_col: col_brd) {
@@ -433,17 +361,9 @@ forma SettingsModal(
   }
 }
 
-fn default_currency_for_lang(lang_id: i64) -> i64 {
-  if lang_id == 1 { Currency::Rub } else if lang_id == 2 { Currency::Cny } else { Currency::Usd }
-}
-
 fn apply_language_change(new_lang: i64) -[Mem, Net]-> unit {
-  let prev_lang = cur_lang();
   let next_lang = clamp_i64(new_lang, 0, 2);
   StudioMem.lang_id = next_lang;
-  if StudioMem.currency_id == default_currency_for_lang(prev_lang) {
-    StudioMem.currency_id = default_currency_for_lang(next_lang);
-  }
   save_settings();
   // Immediately translate initial welcome message and default header when chat has not started yet.
   if StudioMem.active_conv_idx < 0 && StudioMem.msg_count == 1 {
@@ -478,8 +398,8 @@ pub fn render_settings_modal(w: i64, h: i64) -[Mem, Net]-> unit {
     let is_turbo_mode = StudioMem.turbo_mode == 1;
     let is_dev_mode = StudioMem.dev_mode == 1 || is_turbo_mode;
     let is_confirm_mut = StudioMem.confirm_external_mutations == 1 && !is_turbo_mode;
-    let min_mh = max_i64(660, 7 * row_h + s_bh + s_s + 300);
-    let target_mh = 720;
+    let min_mh = max_i64(610, 6 * row_h + s_bh + s_s + 290);
+    let target_mh = 670;
     let mw = clamp_i64(650, 460, safe_w - 40);
     let mh = clamp_i64(target_mh, min_mh, max_i64(min_mh, safe_h - 24));
     let mx0 = (safe_w - mw) / 2;
@@ -488,13 +408,6 @@ pub fn render_settings_modal(w: i64, h: i64) -[Mem, Net]-> unit {
     let tbtn_w = 136;
     let seg_w = 216;
     let rst_w = 96;
-    let cur_w = 108;
-
-    let cdd_w = 144;
-    let cdd_rh = 34;
-    let cdd_x = mx0 + mw - 18 - rst_w - 8 - cur_w;
-    let cdd_y = my0 + 18 + 30 + 8 + row_h * 4 + 24 + 4;
-    let cur_dd_open = StudioMem.cur_dd_open == 1;
     let theme_lbl = if th == 0 { t3("Dark", "Тёмная", "深色") } else { t3("Light", "Светлая", "浅色") };
     let on_lbl = t3("On", "Вкл", "开");
     let off_lbl = t3("Off", "Выкл", "关");
@@ -514,7 +427,6 @@ pub fn render_settings_modal(w: i64, h: i64) -[Mem, Net]-> unit {
     };
     let lang_id = cur_lang();
     let title_lbl = t3("Infimum Code Settings", "Настройки Infimum Code", "Infimum Code 设置");
-    let rst_lbl = t3("Reset", "Сбросить", "重置");
     let save_lbl = t3("Save", "Сохранить", "保存");
     let test_lbl = t3("Test", "Проверить", "测试");
     let exp_lbl = t3("Export", "Экспорт", "导出");
@@ -524,24 +436,21 @@ pub fn render_settings_modal(w: i64, h: i64) -[Mem, Net]-> unit {
     forma_set_pointer(StudioMem.frame_mx, StudioMem.frame_my, StudioMem.frame_m_clicked, 0);
 
     let act = SettingsModal(
-      safe_w, safe_h, mx0, my0, mw, mh, row_h, s_bh, tbtn_w, seg_w, cur_w, rst_w,
-      cdd_x, cdd_y, cdd_w, cdd_rh, cur_dd_open,
+      safe_w, safe_h, mx0, my0, mw, mh, row_h, s_bh, tbtn_w, seg_w, rst_w,
       pack_rgba(0, 0, 0, 150), col_surf(th), col_surf2(th), col_bg(th), col_border(th),
-      col_text(th), col_muted(th), col_accent(), col_emerald(), StudioMem.currency_id, s_h, s_l, s_s,
+      col_text(th), col_muted(th), col_accent(), col_emerald(), s_h, s_l, s_s,
       theme_lbl, th == 0, key_ph, is_online, is_dev_mode, dev_lbl, dev_col,
       is_confirm_mut, confirm_lbl, confirm_col, is_turbo_mode, turbo_lbl, turbo_col, col_turbo,
-      lang_id, title_lbl, rst_lbl, save_lbl, test_lbl, exp_lbl, imp_lbl, cmp_lbl
+      lang_id, title_lbl, save_lbl, test_lbl, exp_lbl, imp_lbl, cmp_lbl
     );
     let fc = forma_cursor();
     if fc != 0 {
       gfx_set_cursor(fc);
     }
 
-    let mut cur_dd_just_opened = false;
     match act {
       SetAct::Close => {
         StudioMem.settings_open = 0;
-        StudioMem.cur_dd_open = 0;
         forma_set_focus(0);
       },
       SetAct::Theme => {
@@ -551,19 +460,6 @@ pub fn render_settings_modal(w: i64, h: i64) -[Mem, Net]-> unit {
       SetAct::ScaleChanged => {
         save_settings();
       },
-      SetAct::CurDd => {
-        let nx = if StudioMem.cur_dd_open == 0 { 1 } else { 0 };
-        StudioMem.cur_dd_open = nx;
-        if nx == 1 { cur_dd_just_opened = true; }
-      },
-      SetAct::ResetSpend => {
-        if StudioMem.cur_dd_open == 0 { StudioMem.total_milli_ils = 0; }
-      },
-      SetAct::CurIls => { StudioMem.currency_id = Currency::Ils; StudioMem.cur_dd_open = 0; save_settings(); },
-      SetAct::CurUsd => { StudioMem.currency_id = Currency::Usd; StudioMem.cur_dd_open = 0; save_settings(); },
-      SetAct::CurEur => { StudioMem.currency_id = Currency::Eur; StudioMem.cur_dd_open = 0; save_settings(); },
-      SetAct::CurCny => { StudioMem.currency_id = Currency::Cny; StudioMem.cur_dd_open = 0; save_settings(); },
-      SetAct::CurRub => { StudioMem.currency_id = Currency::Rub; StudioMem.cur_dd_open = 0; save_settings(); },
       SetAct::SaveKey => {
         let klen = buf_len(StudioMem::key_input_buf, 180);
         if klen > 0 {
@@ -622,11 +518,7 @@ pub fn render_settings_modal(w: i64, h: i64) -[Mem, Net]-> unit {
     if StudioMem.frame_m_clicked == 1 {
       let mx = StudioMem.frame_mx;
       let my = StudioMem.frame_my;
-      if cur_dd_open && !cur_dd_just_opened && act == SetAct::None {
-        if !point_in_rect(mx, my, cdd_x, cdd_y, cdd_w, cdd_rh * 5 + 10) {
-          StudioMem.cur_dd_open = 0;
-        }
-      } else if StudioMem.frame_settings_just_opened == 0 && !cur_dd_just_opened && StudioMem.cur_dd_open == 0 && !point_in_rect(mx, my, mx0, my0, mw, mh) {
+      if StudioMem.frame_settings_just_opened == 0 && !point_in_rect(mx, my, mx0, my0, mw, mh) {
         StudioMem.settings_open = 0;
         forma_set_focus(0);
       }
