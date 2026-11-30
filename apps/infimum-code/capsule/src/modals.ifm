@@ -128,14 +128,14 @@ fn draw_settings_api_keys_header(rx: i64, ry: i64, rw: i64, _rh: i64, clip_id: i
     clip_id
   );
 
-  // Row of all 7 provider tabs (identical in Online Studio and Desktop)
+  // Row of all 7 provider tabs (identical in Online Studio and Desktop; compact so all 7 fit on 1 row)
   let tab_h = 26;
   let mut tx = rx + 2;
   let mut ty = ry + s_l + 8;
   for slot in 0..7 max 7 {
     let p = slot;
     let lbl = provider_short_name(p);
-    let tw = clamp_i64(ui_text_width(lbl, s_s, 1) + 26, 62, 150);
+    let tw = clamp_i64(ui_text_width(lbl, s_s, 1) + 20, 50, 130);
     if tx + tw > rx + rw - 2 && slot > 0 {
       tx = rx + 2;
       ty += tab_h + 6;
@@ -156,9 +156,9 @@ fn draw_settings_api_keys_header(rx: i64, ry: i64, rw: i64, _rh: i64, clip_id: i
     let tbg = if is_sel { col_surf2(th) } else if hov { col_surf2(th) } else { col_surf(th) };
     let tbrd = if is_sel { col_accent() } else { col_border(th) };
     ui_rect(tx, ty, tw, tab_h, 6, 1, 0, tbg, tbrd, clip_id);
-    ui_rect(tx + 7, ty + tab_h / 2 - 3, 6, 6, 3, 0, 0, if has_k { col_emerald() } else { col_border(th) }, 0, clip_id);
-    ui_text(tx + 17, ty + (tab_h - s_s) / 2, lbl, s_s, if is_sel { 1 } else { 0 }, if is_sel { col_accent() } else { col_text(th) }, clip_id);
-    tx += tw + 6;
+    ui_rect(tx + 6, ty + tab_h / 2 - 3, 6, 6, 3, 0, 0, if has_k { col_emerald() } else { col_border(th) }, 0, clip_id);
+    ui_text(tx + 15, ty + (tab_h - s_s) / 2, lbl, s_s, if is_sel { 1 } else { 0 }, if is_sel { col_accent() } else { col_text(th) }, clip_id);
+    tx += tw + 5;
   }
 }
 

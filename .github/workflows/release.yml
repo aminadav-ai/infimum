@@ -169,13 +169,15 @@ jobs:
           if [[ ! "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then VER="0.1.0"; fi
 
           STAGE="dist/infimum-code-linux-x86_64"
-          mkdir -p "$STAGE/bin" "$STAGE/capsule" "$STAGE/cores"
+          mkdir -p "$STAGE/bin" "$STAGE/capsule" "$STAGE/cores" "$STAGE/examples"
           cp target/release/infimum target/release/infimum-web target/release/infimum-agentd "$STAGE/bin/"
           cp apps/infimum-code/bin/infimum-code "$STAGE/bin/infimum-code"
           chmod +x "$STAGE/bin/infimum-code" "$STAGE/bin/infimum" "$STAGE/bin/infimum-web" "$STAGE/bin/infimum-agentd"
           cp apps/infimum-code/capsule/infimum_code.ifw apps/infimum-code/capsule/system_prompt.md "$STAGE/capsule/"
           [ -f apps/infimum-code/capsule/icon.png ] && cp apps/infimum-code/capsule/icon.png "$STAGE/capsule/" || true
           cp apps/infimum-code/cores/*.ifw "$STAGE/cores/" 2>/dev/null || true
+          cp -r crates/infimum-lang/examples/showcase/* "$STAGE/examples/" 2>/dev/null || true
+          cp -r crates/infimum-lang/examples/b2b "$STAGE/examples/" 2>/dev/null || true
           cp LICENSE README.md "$STAGE/"
           tar -czf dist/infimum-code-linux-x86_64.tar.gz -C dist infimum-code-linux-x86_64
 
@@ -219,13 +221,15 @@ jobs:
         run: |
           set -euo pipefail
           STAGE="dist/infimum-code-macos-arm64"
-          mkdir -p "$STAGE/bin" "$STAGE/capsule" "$STAGE/cores"
+          mkdir -p "$STAGE/bin" "$STAGE/capsule" "$STAGE/cores" "$STAGE/examples"
           cp target/release/infimum target/release/infimum-web target/release/infimum-agentd "$STAGE/bin/"
           cp apps/infimum-code/bin/infimum-code "$STAGE/bin/infimum-code"
           chmod +x "$STAGE/bin/infimum-code" "$STAGE/bin/infimum" "$STAGE/bin/infimum-web" "$STAGE/bin/infimum-agentd"
           cp apps/infimum-code/capsule/infimum_code.ifw apps/infimum-code/capsule/system_prompt.md "$STAGE/capsule/"
           [ -f apps/infimum-code/capsule/icon.png ] && cp apps/infimum-code/capsule/icon.png "$STAGE/capsule/" || true
           cp apps/infimum-code/cores/*.ifw "$STAGE/cores/" 2>/dev/null || true
+          cp -r crates/infimum-lang/examples/showcase/* "$STAGE/examples/" 2>/dev/null || true
+          cp -r crates/infimum-lang/examples/b2b "$STAGE/examples/" 2>/dev/null || true
           cp LICENSE README.md "$STAGE/"
           tar -czf dist/infimum-code-macos-arm64.tar.gz -C dist infimum-code-macos-arm64
 
@@ -234,12 +238,14 @@ jobs:
         shell: pwsh
         run: |
           $Stage = "dist\infimum-code-windows-x86_64"
-          New-Item -ItemType Directory -Force -Path "$Stage\bin","$Stage\capsule","$Stage\cores" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$Stage\bin","$Stage\capsule","$Stage\cores","$Stage\examples" | Out-Null
           Copy-Item "target\release\infimum.exe","target\release\infimum-web.exe","target\release\infimum-agentd.exe" "$Stage\bin\"
           Copy-Item "apps\infimum-code\bin\infimum-code.ps1","apps\infimum-code\bin\infimum-code.cmd" "$Stage\bin\"
           Copy-Item "apps\infimum-code\capsule\infimum_code.ifw","apps\infimum-code\capsule\system_prompt.md" "$Stage\capsule\"
           if (Test-Path "apps\infimum-code\capsule\icon.png") { Copy-Item "apps\infimum-code\capsule\icon.png" "$Stage\capsule\" }
           if (Test-Path "apps\infimum-code\cores\*.ifw") { Copy-Item "apps\infimum-code\cores\*.ifw" "$Stage\cores\" }
+          if (Test-Path "crates\infimum-lang\examples\showcase") { Copy-Item -Recurse "crates\infimum-lang\examples\showcase\*" "$Stage\examples\" }
+          if (Test-Path "crates\infimum-lang\examples\b2b") { Copy-Item -Recurse "crates\infimum-lang\examples\b2b" "$Stage\examples\" }
           Copy-Item "LICENSE","README.md" "$Stage\"
           Compress-Archive -Path "$Stage" -DestinationPath "dist\infimum-code-windows-x86_64.zip" -Force
 
