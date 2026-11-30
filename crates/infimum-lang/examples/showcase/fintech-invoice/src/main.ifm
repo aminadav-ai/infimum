@@ -281,7 +281,7 @@ forma InvoiceScreen(vw: i64, vh: i64, preset: i64, bankers: i64)
   Col(x: 0, y: 0, w: vw, h: vh, bg: pack_rgba(11, 14, 21, 255)) {
     // Top Header Bar
     Row(h: 52, pad_x: 18, gap: 12, bg: pack_rgba(16, 20, 30, 255), border: 1, border_col: pack_rgba(44, 54, 76, 255), align: center) {
-      Text("FinTech Invoice & Tax Engine", w: 280, h: 26, size: 18, style: 1, color: pack_rgba(248, 250, 255, 255))
+      Text("FinTech Invoice & Tax Engine", w: 325, h: 26, size: 18, style: 1, color: pack_rgba(248, 250, 255, 255))
       Box(w: 150, h: 24, radius: 6, bg: pack_rgba(6, 78, 59, 255), align: center) {
         Text("Z3 PROVEN dec64", w: 136, h: 16, size: 11, style: 1, color: pack_rgba(110, 231, 183, 255), align: center)
       }

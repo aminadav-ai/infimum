@@ -238,7 +238,7 @@ forma SettingsModal(
   imp_lbl: str,
   cmp_lbl: str
 )
-  req vw >= 680 && vh >= 460 && mw >= 460 && mh >= 460 && row_h >= 40 && row_h <= 56 && s_bh >= 28 && s_bh <= 40 && row_h >= s_bh && tbtn_w >= 110 && tbtn_w <= 170 && seg_w >= 120 && seg_w <= 220 && rst_w >= 76 && rst_w <= 110 && s_h >= 12 && s_h <= 24 && s_l >= 10 && s_l <= 20 && s_s >= 10 && s_s <= 18 && bottom_h >= row_h && (is_online || bottom_h >= 3 * row_h + 12) && mh >= 3 * row_h + s_bh + s_s + bottom_h + 244
+  req vw >= 680 && vh >= 460 && mw >= 460 && mh >= 430 && row_h >= 40 && row_h <= 56 && s_bh >= 28 && s_bh <= 40 && row_h >= s_bh && tbtn_w >= 110 && tbtn_w <= 170 && seg_w >= 120 && seg_w <= 220 && rst_w >= 76 && rst_w <= 110 && s_h >= 12 && s_h <= 24 && s_l >= 10 && s_l <= 20 && s_s >= 10 && s_s <= 18 && bottom_h >= row_h && (is_online || bottom_h >= 3 * row_h + 12) && mh >= 3 * row_h + s_bh + s_s + bottom_h + 212
   -[Mem]-> i64
 {
   Box(x: 0, y: 0, w: vw, h: vh, bg: col_scrim) {
@@ -287,9 +287,9 @@ forma SettingsModal(
             }
           }
         }
-        Box(h: s_bh + s_s + 132, pad_x: 12, pad_y: 10, radius: 8, bg: bg_bg, border: 1, border_col: col_brd) {
+        Box(h: s_bh + s_s + 100, pad_x: 12, pad_y: 10, radius: 8, bg: bg_bg, border: 1, border_col: col_brd) {
           Col(gap: 8) {
-            Box(h: 88) {
+            Box(h: 56) {
               Slot(render: draw_settings_api_keys_header)
             }
             Row(h: s_bh, gap: 6, align: center) {
@@ -400,8 +400,8 @@ pub fn render_settings_modal(w: i64, h: i64) -[Mem, Net]-> unit {
     let is_dev_mode = StudioMem.dev_mode == 1 || is_turbo_mode;
     let is_confirm_mut = StudioMem.confirm_external_mutations == 1 && !is_turbo_mode;
     let bottom_h = if is_online { row_h } else { 3 * row_h + 12 };
-    let min_mh = max_i64(460, 3 * row_h + s_bh + s_s + bottom_h + 244);
-    let target_mh = if is_online { 476 } else { 576 };
+    let min_mh = max_i64(430, 3 * row_h + s_bh + s_s + bottom_h + 212);
+    let target_mh = if is_online { 444 } else { 544 };
     let mw = clamp_i64(660, 460, safe_w - 40);
     let mh = clamp_i64(target_mh, min_mh, max_i64(min_mh, safe_h - 24));
     let mx0 = (safe_w - mw) / 2;

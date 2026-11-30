@@ -345,6 +345,7 @@ fn pick_directory_dialog(initial: Option<&std::path::Path>) -> Option<PathBuf> {
 fn is_viewable_source_file(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.ends_with(".ifm")
+        || lower.ends_with(".ifw")
         || lower.ends_with(".json")
         || lower.ends_with(".md")
         || lower.ends_with(".toml")

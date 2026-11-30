@@ -416,7 +416,7 @@ pub fn render_file_viewer(main_x: i64, main_w: i64, h: i64, top_h: i64, key_spec
   let code_max_x = main_x + main_w - 20;
   ui_rect(main_x + 10 + gutter_w, view_y, 1, view_h, 0, 0, 0, col_border(th), 0, ClipId::Feed);
 
-  let in_code_area = modal_none && StudioMem.drag_sb == 0 && point_in_rect(mx, my, code_x - 6, view_y, code_max_x - code_x + 6, view_h);
+  let in_code_area = modal_none && StudioMem.ctx_open == 0 && StudioMem.drag_sb == 0 && point_in_rect(mx, my, code_x - 6, view_y, code_max_x - code_x + 6, view_h);
   if in_code_area {
     gfx_set_cursor(CursorKind::Text);
   }
