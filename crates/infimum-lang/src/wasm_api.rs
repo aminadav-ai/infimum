@@ -340,6 +340,12 @@ mod js_bindings {
         })
         .to_string()
     }
+
+    #[wasm_bindgen]
+    pub fn infimum_inspect_ifw_passport(ifw_bytes: &[u8]) -> String {
+        console_error_panic_hook::set_once();
+        crate::passport_crypto::format_ifw_passport_report(ifw_bytes)
+    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

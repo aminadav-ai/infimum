@@ -1306,7 +1306,7 @@ impl GpuRenderer {
         push_rect(&mut out, shim_x, by + 2, shim_w, bh - 4, 6, 0, 0, pack(255, 242, 196, 130), 0);
 
         // Live percentage label
-        let status_lbl = format!("Загрузка 1K PBR-текстур... {}%", pct.min(100));
+        let status_lbl = format!("Loading 1K PBR textures... {}%", pct.min(100));
         push_text_centered(&mut out, cx, by + 30, &status_lbl, 14, 1, pack(224, 212, 188, 245));
         out
     }

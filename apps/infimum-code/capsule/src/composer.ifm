@@ -366,17 +366,16 @@ pub fn render_model_provider_menus(
   let mx = StudioMem.frame_mx;
   let my = StudioMem.frame_my;
   let m_clicked = StudioMem.frame_m_clicked;
-  let is_online = StudioMem.online_mode == 1;
-  let prov_cnt = if is_online { 2 } else { 7 };
+  let prov_cnt = 7;
   let dd_h = dd_rh * prov_cnt + 12;
   let cur_grp = model_provider_group(StudioMem.model_idx);
   let active_sub = StudioMem.model_dd_open; // 2..8 => provider 0..6
 
-  // 1. Main Provider Menu (2 providers in Online Studio: Gemini + OpenRouter; 7 on desktop)
+  // 1. Main Provider Menu (all 7 providers in both Online Studio and Desktop)
   ui_rect(dd_x, dd_y, dd_w, dd_h, 10, 1, 16, col_surf(th), col_border(th), ClipId::Root);
   let mut clicked_inside = false;
   for slot in 0..prov_cnt max 7 {
-    let p = if is_online { if slot == 0 { 0 } else { 3 } } else { slot };
+    let p = slot;
     let ry = dd_y + 6 + slot * dd_rh;
     let rx = dd_x + 4;
     let rw = dd_w - 8;
@@ -413,7 +412,7 @@ pub fn render_model_provider_menus(
     let cnt = provider_model_count(sub_p);
     sub_h = dd_rh * cnt + 12;
     sub_x = clamp_i64(dd_x + dd_w + 4, 8, clamp_i64(StudioMem.frame_vw - sub_w - 8, 8, 3000));
-    let sub_slot = if is_online { if sub_p == 3 { 1 } else { 0 } } else { sub_p };
+    let sub_slot = sub_p;
     let anchor_y = dd_y + 6 + sub_slot * dd_rh - 6;
     sub_y = clamp_i64(anchor_y, 8, clamp_i64(h - sub_h - 8, 8, 2000));
     ui_rect(sub_x, sub_y, sub_w, sub_h, 10, 1, 18, col_surf(th), col_accent(), ClipId::Root);
@@ -580,7 +579,7 @@ pub fn render_composer(
   if StudioMem.model_dd_open >= 1 && StudioMem.frame_modal_blocked == 0 {
     let dd_w = clamp_i64((240 * scale) / 100, 210, 320);
     let dd_rh = clamp_i64((30 * scale) / 100, 28, 40);
-    let dd_cnt = if StudioMem.online_mode == 1 { 2 } else { 7 };
+    let dd_cnt = 7;
     let dd_h = dd_rh * dd_cnt + 12;
     let dd_x = col_x + 10 + tb_btn_h + 6;
     let tb_y = box_y + safe_box_h - tb_btn_h - 6;

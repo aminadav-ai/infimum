@@ -303,7 +303,7 @@ forma InvoiceScreen(vw: i64, vh: i64, preset: i64, bankers: i64)
           PresetBtn("0.1+0.2 Trap", Act::PresetTrap, preset == 2)
           PresetBtn("EU VAT 20%", Act::PresetEu, preset == 3)
         }
-        Divider(color: pack_rgba(44, 54, 76, 255))
+        Divider(h: 1, bg: pack_rgba(44, 54, 76, 255))
         Box(h: 18) {
           Slot(render: draw_price_readout)
         }
@@ -328,7 +328,7 @@ forma InvoiceScreen(vw: i64, vh: i64, preset: i64, bankers: i64)
           Slot(render: draw_tax_readout)
         }
         Slider(id: 13, h: 22, bind: App::tax_pct, min: 0, max: 30, step: 1, bg: pack_rgba(14, 17, 25, 255), border_col: pack_rgba(44, 54, 76, 255), accent: pack_rgba(59, 130, 246, 255))
-        Divider(color: pack_rgba(44, 54, 76, 255))
+        Divider(h: 1, bg: pack_rgba(44, 54, 76, 255))
         Row(h: 26, gap: 8, align: center) {
           Text("Banker's Rounding:", w: 200, h: 18, size: 12, style: 1, color: pack_rgba(248, 250, 255, 255))
           Spacer()

@@ -478,8 +478,11 @@ pub fn render_feed(
             let name_len = extract_play_name(text_ptr, play_pos, play_name_buf);
             if name_len > 0 {
               let p_sz = clamp_i64(sf(13), 13, 20);
+              let pass_lbl = t3("Passport", "Паспорт", "护照");
+              let pass_w = clamp_i64(ui_text_width(pass_lbl, p_sz, 1) + 26, 86, 130);
               let lbl_w = (p_sz * 8) + tbuf_measure_word_px(play_name_buf, 0, name_len, p_sz, 1);
-              let pb_w = clamp_i64(lbl_w + 32, 150, mtw);
+              let max_pb_w = max_i64(140, mtw - pass_w - 8);
+              let pb_w = clamp_i64(lbl_w + 32, 140, max_pb_w);
               let pb_hov = can_sel_feed && in_feed_box && point_in_rect(mx, my, mtx, py_btn, pb_w, play_btn_h);
               let pb_bg = if pb_hov { pack_rgba(16, 185, 129, 52) } else { pack_rgba(16, 185, 129, 28) };
               ui_rect(mtx, py_btn, pb_w, play_btn_h, 8, 1, 0, pb_bg, col_emerald(), ClipId::Feed);
@@ -491,6 +494,23 @@ pub fn render_feed(
                 if m_clicked == 1 {
                   daemon::play_app(StudioMem::active_proj_buf, play_name_buf);
                   feed_text_clicked = true;
+                }
+              }
+              // Companion "Passport" button to inspect the capsule's Z3/Ed25519 SecurityPassport
+              let pass_x = mtx + pb_w + 8;
+              if pass_x + pass_w <= mtx + mtw {
+                let ps_hov = can_sel_feed && in_feed_box && point_in_rect(mx, my, pass_x, py_btn, pass_w, play_btn_h);
+                let ps_bg = if ps_hov { col_surf2(th) } else { col_surf(th) };
+                let ps_brd = if ps_hov { col_accent() } else { col_border(th) };
+                ui_rect(pass_x, py_btn, pass_w, play_btn_h, 8, 1, 0, ps_bg, ps_brd, ClipId::Feed);
+                ui_text_centered(pass_x + pass_w / 2, p_ty, pass_lbl, p_sz, 1, if ps_hov { col_accent() } else { col_text(th) }, ClipId::Feed);
+                if ps_hov {
+                  gfx_set_cursor(CursorKind::Pointer);
+                  if m_clicked == 1 {
+                    let plen = buf_len(StudioMem::active_proj_buf, 120);
+                    let _ = daemon::open_file(StudioMem::active_proj_buf, 0, plen, play_name_buf, 0, name_len);
+                    feed_text_clicked = true;
+                  }
                 }
               }
             }

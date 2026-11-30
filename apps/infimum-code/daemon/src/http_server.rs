@@ -677,6 +677,141 @@ fn format_ifm_payload(method: &str, path: &str, v: &Value) -> String {
     }
 }
 
+fn read_wasm_u32_leb128(bytes: &[u8], pos: &mut usize) -> Option<usize> {
+    let mut val: usize = 0;
+    let mut shift: u32 = 0;
+    for _ in 0..5 {
+        let b = *bytes.get(*pos)?;
+        *pos += 1;
+        val |= ((b & 0x7f) as usize) << shift;
+        if b & 0x80 == 0 {
+            return Some(val);
+        }
+        shift += 7;
+    }
+    None
+}
+
+/// Extract and format the embedded `infimum.passport` and `infimum.signature` custom sections
+/// from an `.ifw` WebAssembly capsule for display in Infimum Code's FileViewer.
+fn format_ifw_passport_text(bytes: &[u8]) -> String {
+    if bytes.len() < 8 || &bytes[0..4] != b"\0asm" {
+        return format!(
+            "// Invalid .ifw file ({} bytes): missing WebAssembly magic header.\n",
+            bytes.len()
+        );
+    }
+    let mut pos = 8usize;
+    let mut passport_raw: Option<&[u8]> = None;
+    let mut sig_raw: Option<&[u8]> = None;
+    while pos < bytes.len() {
+        let sec_id = bytes[pos];
+        pos += 1;
+        let Some(sec_len) = read_wasm_u32_leb128(bytes, &mut pos) else {
+            break;
+        };
+        let Some(sec_end) = pos.checked_add(sec_len).filter(|&e| e <= bytes.len()) else {
+            break;
+        };
+        if sec_id == 0 {
+            let mut npos = pos;
+            if let Some(name_len) = read_wasm_u32_leb128(bytes, &mut npos) {
+                if let Some(name_end) = npos.checked_add(name_len).filter(|&e| e <= sec_end) {
+                    if let Ok(name) = std::str::from_utf8(&bytes[npos..name_end]) {
+                        let payload = &bytes[name_end..sec_end];
+                        if name == "infimum.passport" {
+                            passport_raw = Some(payload);
+                        } else if name == "infimum.signature" {
+                            sig_raw = Some(payload);
+                        }
+                    }
+                }
+            }
+        }
+        pos = sec_end;
+    }
+    let Some(p_bytes) = passport_raw else {
+        return format!(
+            "// No `infimum.passport` custom section found in this .ifw capsule ({} bytes).\n",
+            bytes.len()
+        );
+    };
+    let Ok(p_val) = serde_json::from_slice::<Value>(p_bytes) else {
+        return format!(
+            "// Found `infimum.passport` ({} bytes) but failed to parse JSON.\n",
+            p_bytes.len()
+        );
+    };
+    let schema_ver = p_val.get("schema_version").and_then(|v| v.as_u64()).unwrap_or(0);
+    let comp_ver = p_val.get("compiler_version").and_then(|v| v.as_str()).unwrap_or("unknown");
+    let root_hash = p_val.get("root_hash").and_then(|v| v.as_str()).unwrap_or("");
+    let wasm_hash = p_val.get("wasm_code_hash").and_then(|v| v.as_str()).unwrap_or("");
+    let z3_ob = p_val.get("z3_obligations_proved").and_then(|v| v.as_u64()).unwrap_or(0);
+    let nodes = p_val.get("total_reachable_nodes").and_then(|v| v.as_u64()).unwrap_or(0);
+    let max_mem = p_val.get("max_memory_bytes").and_then(|v| v.as_u64()).unwrap_or(0);
+    let is_pure = p_val.get("is_pure").and_then(|v| v.as_bool()).unwrap_or(false);
+    let uses_sec = p_val.get("uses_secret_types").and_then(|v| v.as_bool()).unwrap_or(false);
+    let caps: Vec<String> = p_val
+        .get("capabilities")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .map(|c| {
+                    let eff = c.get("effect").and_then(|v| v.as_str()).unwrap_or("?");
+                    let doms: Vec<&str> = c
+                        .get("domains")
+                        .and_then(|v| v.as_array())
+                        .map(|d| d.iter().filter_map(|x| x.as_str()).collect())
+                        .unwrap_or_default();
+                    if doms.is_empty() {
+                        eff.to_string()
+                    } else {
+                        format!("{eff} [{}]", doms.join(", "))
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let exports: Vec<&str> = p_val
+        .get("exported_functions")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str()).collect())
+        .unwrap_or_default();
+    let sig_line = match sig_raw.and_then(|sb| serde_json::from_slice::<Value>(sb).ok()) {
+        Some(sv) => {
+            let alg = sv.get("alg").and_then(|v| v.as_str()).unwrap_or("ed25519");
+            let kid = sv.get("key_id").and_then(|v| v.as_str()).unwrap_or("?");
+            format!("SIGNED ({alg}, key_id: {kid})")
+        }
+        None => "UNSIGNED (embedded blake3 code hash; sign with `infimum sign` for Ed25519)".to_string(),
+    };
+    let pretty = serde_json::to_string_pretty(&p_val).unwrap_or_else(|_| "{}".to_string());
+    format!(
+        "// ======================================================================\n\
+         // INFIMUM CAPSULE SECURITY PASSPORT (v{schema_ver}, compiler {comp_ver})\n\
+         // ======================================================================\n\
+         // Binary Size:      {} bytes ({:.2} KB)\n\
+         // Wasm Code Hash:   {wasm_hash}\n\
+         // Signature:        {sig_line}\n\
+         // Root Hash:        {root_hash}\n\
+         // Z3 Verified:      {z3_ob} proof obligation(s) across {nodes} node(s)\n\
+         // Max Memory:       {max_mem} bytes ({:.2} MiB)\n\
+         // Purity:           {}\n\
+         // Capabilities:     {}\n\
+         // Uses Secrets:     {}\n\
+         // Exports:          {}\n\
+         // ======================================================================\n\n\
+         {pretty}",
+        bytes.len(),
+        (bytes.len() as f64) / 1024.0,
+        (max_mem as f64) / (1024.0 * 1024.0),
+        if is_pure { "Pure" } else { "Effectful" },
+        if caps.is_empty() { "Pure (none)".to_string() } else { caps.join("; ") },
+        if uses_sec { "Yes (Secret<T> taint-checked)" } else { "No" },
+        if exports.is_empty() { "none".to_string() } else { exports.join(", ") },
+    )
+}
+
 /// Resolve a workspace-relative path, with safe suffix/basename fallback inside `ws_canon`
 /// so clickable `file:line` references like `modals.ifm:836` or `tools/mod.rs:65` open cleanly.
 pub(crate) fn resolve_workspace_file(
@@ -976,6 +1111,38 @@ pub fn handle_request(
                 .and_then(|v| v.as_u64())
                 .unwrap_or(250)
                 .clamp(1, 400) as usize;
+            if rel_file.to_ascii_lowercase().ends_with(".ifw") {
+                match fs::read(&file_canon) {
+                    Ok(bytes) => {
+                        let report = format_ifw_passport_text(&bytes);
+                        let all_lines: Vec<&str> = report.lines().collect();
+                        let total_out = all_lines.len().max(1);
+                        let win_start = start_line.min(total_out.saturating_sub(1));
+                        let end_line = total_out.min(win_start.saturating_add(max_lines));
+                        let win_slice: Vec<&str> = all_lines[win_start..end_line].to_vec();
+                        let win_count = win_slice.len();
+                        let content = win_slice.join("\n");
+                        return (
+                            200,
+                            "OK",
+                            json!({
+                                "ok": true,
+                                "total_lines": total_out,
+                                "win_start": win_start,
+                                "win_count": win_count,
+                                "content": content,
+                            }),
+                        );
+                    }
+                    Err(e) => {
+                        return (
+                            500,
+                            "Internal Server Error",
+                            json!({ "ok": false, "error": format!("read_failed: {e}") }),
+                        );
+                    }
+                }
+            }
             match fs::File::open(&file_canon) {
                 Ok(f) => {
                     let mut reader = BufReader::new(f);

@@ -344,7 +344,7 @@ forma FirewallScreen(vw: i64, vh: i64, s_st: i64, s_gh: i64, s_sec: i64, s_ssrf:
           Slot(render: draw_budget_label)
         }
         Slider(id: 5, h: 20, bind: App::budget_cap, min: 100, max: 5000, step: 100, bg: pack_rgba(14, 17, 25, 255), border_col: pack_rgba(44, 54, 76, 255), accent: pack_rgba(245, 158, 11, 255))
-        Divider(color: pack_rgba(44, 54, 76, 255))
+        Divider(h: 1, bg: pack_rgba(44, 54, 76, 255))
         Text("SIMULATE AI AGENT TOOL CALLS", w: 280, h: 15, size: 11, style: 1, color: pack_rgba(148, 163, 184, 255))
         ActionBtn("OK  Stripe Charge ($450)", Act::CallStripeOk, false)
         ActionBtn("ATK Leak Secret<ApiKey> to Log", Act::CallSecretLeak, true)

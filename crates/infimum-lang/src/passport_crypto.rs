@@ -437,3 +437,89 @@ pub fn verify_passport_signature(
         signature_verified,
     })
 }
+
+/// Format an `.ifw` WebAssembly capsule's embedded SecurityPassport + cryptographic integrity
+/// check into a readable report suitable for display inside Infimum Code's FileViewer.
+pub fn format_ifw_passport_report(ifw_bytes: &[u8]) -> String {
+    match verify_passport_signature(ifw_bytes, &[]) {
+        Ok(vp) => {
+            let p = &vp.passport;
+            let sig_line = match &vp.signature {
+                Some(sig) if vp.signature_verified => {
+                    format!("SIGNED & VERIFIED (Ed25519, key_id: {})", sig.key_id)
+                }
+                Some(sig) => format!("SIGNED (unverified, key_id: {})", sig.key_id),
+                None => "UNSIGNED (integrity hash verified; sign with `infimum sign` for Ed25519)".to_string(),
+            };
+            let pretty = serde_json::to_string_pretty(&vp.passport)
+                .unwrap_or_else(|_| "{}".to_string());
+            let caps_str = if p.capabilities.is_empty() {
+                "Pure (none)".to_string()
+            } else {
+                p.capabilities
+                    .iter()
+                    .map(|c| c.effect.clone())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let secrets_str = if p.uses_secret_types {
+                format!("Yes (Secret<T> taint-checked, {} pipe(s))", p.secret_pipes.len())
+            } else {
+                "No".to_string()
+            };
+            let exports_str = if p.exported_functions.is_empty() {
+                "none".to_string()
+            } else {
+                p.exported_functions.join(", ")
+            };
+            format!(
+                "// ======================================================================\n\
+                 // INFIMUM CAPSULE SECURITY PASSPORT (v{}, compiler {})\n\
+                 // ======================================================================\n\
+                 // Binary Size:      {} bytes ({:.2} KB)\n\
+                 // Wasm Integrity:   OK (blake3 matches bytecode)\n\
+                 // Wasm Code Hash:   {}\n\
+                 // Signature:        {}\n\
+                 // Root Hash:        {}\n\
+                 // Z3 Verified:      {} proof obligation(s) across {} node(s)\n\
+                 // Max Memory:       {} bytes ({:.2} MiB)\n\
+                 // Purity:           {}\n\
+                 // Capabilities:     {}\n\
+                 // Uses Secrets:     {}\n\
+                 // Exports:          {}\n\
+                 // ======================================================================\n\n\
+                 {}",
+                p.schema_version,
+                p.compiler_version,
+                ifw_bytes.len(),
+                (ifw_bytes.len() as f64) / 1024.0,
+                vp.computed_wasm_code_hash,
+                sig_line,
+                p.root_hash,
+                p.z3_obligations_proved,
+                p.total_reachable_nodes,
+                p.max_memory_bytes,
+                (p.max_memory_bytes as f64) / (1024.0 * 1024.0),
+                if p.is_pure { "Pure" } else { "Effectful" },
+                caps_str,
+                secrets_str,
+                exports_str,
+                pretty,
+            )
+        }
+        Err(diag) => {
+            format!(
+                "// ======================================================================\n\
+                 // INFIMUM CAPSULE SECURITY PASSPORT: VERIFICATION FAILED\n\
+                 // ======================================================================\n\
+                 // Binary Size: {} bytes\n\
+                 // Error [{}]: {}\n\
+                 // Hint: {}\n",
+                ifw_bytes.len(),
+                diag.code,
+                diag.message,
+                diag.repair_hint,
+            )
+        }
+    }
+}
