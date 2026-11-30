@@ -24,6 +24,8 @@ pub enum SetAct {
   CurIls = 310,
   CurUsd = 311,
   CurEur = 312,
+  CurCny = 313,
+  CurRub = 314,
   SaveKey = 320,
   TestKey = 321,
   ExportBackup = 330,
@@ -340,9 +342,9 @@ forma SettingsModal(
           }
           Dropdown(id: 305, w: cur_w, h: s_bh, radius: 7, bg: bg_surf2, hover_bg: col_brd, border: 1, border_col: col_brd, on_click: SetAct::CurDd) {
             Slot(render: draw_settings_cur_btn)
-            Overlay(x: cdd_x, y: cdd_y, w: cdd_w, h: cdd_rh * 3 + 10, radius: 8, bg: bg_surf, border: 1, border_col: col_brd, shadow: 14, pad_x: 4, pad_y: 5, visible: cur_dd_open) {
+            Overlay(x: cdd_x, y: cdd_y, w: cdd_w, h: cdd_rh * 5 + 10, radius: 8, bg: bg_surf, border: 1, border_col: col_brd, shadow: 14, pad_x: 4, pad_y: 5, visible: cur_dd_open) {
               Col(gap: 0) {
-                for ci in 0..3 {
+                for ci in 0..5 {
                   CurOpt(
                     cdd_w - 8, cdd_rh,
                     currency_menu_label(ci),
@@ -431,8 +433,17 @@ forma SettingsModal(
   }
 }
 
+fn default_currency_for_lang(lang_id: i64) -> i64 {
+  if lang_id == 1 { Currency::Rub } else if lang_id == 2 { Currency::Cny } else { Currency::Usd }
+}
+
 fn apply_language_change(new_lang: i64) -[Mem, Net]-> unit {
-  StudioMem.lang_id = clamp_i64(new_lang, 0, 2);
+  let prev_lang = cur_lang();
+  let next_lang = clamp_i64(new_lang, 0, 2);
+  StudioMem.lang_id = next_lang;
+  if StudioMem.currency_id == default_currency_for_lang(prev_lang) {
+    StudioMem.currency_id = default_currency_for_lang(next_lang);
+  }
   save_settings();
   // Immediately translate initial welcome message and default header when chat has not started yet.
   if StudioMem.active_conv_idx < 0 && StudioMem.msg_count == 1 {
@@ -551,6 +562,8 @@ pub fn render_settings_modal(w: i64, h: i64) -[Mem, Net]-> unit {
       SetAct::CurIls => { StudioMem.currency_id = Currency::Ils; StudioMem.cur_dd_open = 0; save_settings(); },
       SetAct::CurUsd => { StudioMem.currency_id = Currency::Usd; StudioMem.cur_dd_open = 0; save_settings(); },
       SetAct::CurEur => { StudioMem.currency_id = Currency::Eur; StudioMem.cur_dd_open = 0; save_settings(); },
+      SetAct::CurCny => { StudioMem.currency_id = Currency::Cny; StudioMem.cur_dd_open = 0; save_settings(); },
+      SetAct::CurRub => { StudioMem.currency_id = Currency::Rub; StudioMem.cur_dd_open = 0; save_settings(); },
       SetAct::SaveKey => {
         let klen = buf_len(StudioMem::key_input_buf, 180);
         if klen > 0 {
@@ -610,7 +623,7 @@ pub fn render_settings_modal(w: i64, h: i64) -[Mem, Net]-> unit {
       let mx = StudioMem.frame_mx;
       let my = StudioMem.frame_my;
       if cur_dd_open && !cur_dd_just_opened && act == SetAct::None {
-        if !point_in_rect(mx, my, cdd_x, cdd_y, cdd_w, cdd_rh * 3 + 10) {
+        if !point_in_rect(mx, my, cdd_x, cdd_y, cdd_w, cdd_rh * 5 + 10) {
           StudioMem.cur_dd_open = 0;
         }
       } else if StudioMem.frame_settings_just_opened == 0 && !cur_dd_just_opened && StudioMem.cur_dd_open == 0 && !point_in_rect(mx, my, mx0, my0, mw, mh) {

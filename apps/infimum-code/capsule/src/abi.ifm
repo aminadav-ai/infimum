@@ -81,6 +81,8 @@ pub enum Currency {
   Ils = 0,
   Usd = 1,
   Eur = 2,
+  Cny = 3,
+  Rub = 4,
 }
 
 pub enum ModelId {
@@ -162,7 +164,7 @@ pub layout StudioMem {
   view_mode: word,
   settings_open: word,
   font_scale_pct: word inv 80..=200,
-  currency_id: word inv 0..=2,
+  currency_id: word inv 0..=4,
   dev_mode: word inv 0..=1,
   confirm_external_mutations: word inv 0..=1,
   turbo_mode: word inv 0..=1,

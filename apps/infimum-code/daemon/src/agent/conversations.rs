@@ -205,6 +205,15 @@ pub fn current_lang_id() -> i32 {
     active_lang_cell().load(Ordering::Relaxed).clamp(0, 2)
 }
 
+/// Default display currency matching the UI language (`0=EN -> USD`, `1=RU -> RUB`, `2=ZH -> CNY`).
+pub fn default_currency_for_lang(lang_id: i32) -> i32 {
+    match lang_id {
+        1 => 4, // RUB ₽
+        2 => 3, // CNY ¥
+        _ => 1, // USD $
+    }
+}
+
 pub fn localized_new_chat_title(lang_id: i32) -> &'static str {
     match lang_id {
         1 => "Новый диалог",
@@ -329,6 +338,9 @@ fn load_native_settings_raw() -> Option<NativeSettings> {
     let mut s = NativeSettings::from_json(&v);
     if v.get("lang_id").is_none() {
         s.lang_id = detect_system_lang_id();
+    }
+    if v.get("currency_id").is_none() {
+        s.currency_id = default_currency_for_lang(s.lang_id);
     }
     Some(s)
 }

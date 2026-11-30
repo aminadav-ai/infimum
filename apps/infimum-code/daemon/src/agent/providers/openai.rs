@@ -23,7 +23,7 @@ use crate::agent::timeline::{
 use crate::studio_abi::{STEP_STATUS_CANCELLED, STEP_STATUS_DONE, STEP_STATUS_ERROR};
 use crate::agent::tool_specs::{detect_tool_options, openai_tool_declarations};
 use crate::agent::tools::{
-    append_play_tag_if_axw_present, describe_tool_ru, describe_tool_step, execute_native_tool,
+    append_play_tag_if_axw_present, describe_tool_localized, describe_tool_step, execute_native_tool,
     resolve_whitelisted_project,
 };
 use crate::policy::CapabilityPolicy;
@@ -174,11 +174,13 @@ where
             break;
         }
         let is_last_step = step + 1 >= max_openai_steps;
+        let ui_lang = current_lang_id();
         timeline_set_round((step + 1) as i64);
-        set_status(format!(
-            "Шаг {}/{max_openai_steps}: думаю ({display_model})…",
-            step + 1
-        ));
+        set_status(match ui_lang {
+            1 => format!("Шаг {}/{max_openai_steps}: думаю ({display_model})…", step + 1),
+            2 => format!("第 {}/{max_openai_steps} 步：思考中（{display_model}）…", step + 1),
+            _ => format!("Step {}/{max_openai_steps}: thinking ({display_model})…", step + 1),
+        });
 
         let mut req_messages = messages.clone();
         let tool_msg_count = req_messages
@@ -243,11 +245,23 @@ where
                 break;
             }
             if attempt > 0 {
-                set_status(format!(
-                    "Шаг {}/{max_openai_steps}: повтор запроса ({display_model}, попытка {}/3)…",
-                    step + 1,
-                    attempt + 1
-                ));
+                set_status(match ui_lang {
+                    1 => format!(
+                        "Шаг {}/{max_openai_steps}: повтор запроса ({display_model}, попытка {}/3)…",
+                        step + 1,
+                        attempt + 1
+                    ),
+                    2 => format!(
+                        "第 {}/{max_openai_steps} 步：重试请求（{display_model}，第 {}/3 次）…",
+                        step + 1,
+                        attempt + 1
+                    ),
+                    _ => format!(
+                        "Step {}/{max_openai_steps}: retrying ({display_model}, attempt {}/3)…",
+                        step + 1,
+                        attempt + 1
+                    ),
+                });
                 std::thread::sleep(std::time::Duration::from_millis(1200 * attempt as u64));
                 if ASYNC_CANCELLED.load(Ordering::SeqCst) {
                     break;
@@ -399,8 +413,9 @@ where
                 None => json!({}),
             };
 
-            let desc = describe_tool_ru(fn_name, &fn_args);
-            let (st_kind, st_title, st_detail) = describe_tool_step(fn_name, &fn_args);
+            let step_lang = current_lang_id();
+            let desc = describe_tool_localized(fn_name, &fn_args, step_lang);
+            let (st_kind, st_title, st_detail) = describe_tool_step(fn_name, &fn_args, step_lang);
             let st_idx = timeline_push_step(st_kind, st_title, st_detail);
             set_status(desc.clone());
             action_log.push(desc);

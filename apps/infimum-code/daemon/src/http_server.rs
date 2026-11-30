@@ -1195,8 +1195,10 @@ pub fn handle_request(
                 }
                 (200, "OK", out)
             } else {
+                let lang_id = agent::detect_system_lang_id();
                 let defaults = crate::bridge_gen::NativeSettings {
-                    lang_id: agent::detect_system_lang_id(),
+                    lang_id,
+                    currency_id: agent::default_currency_for_lang(lang_id),
                     ..Default::default()
                 };
                 let mut out = defaults.to_json();

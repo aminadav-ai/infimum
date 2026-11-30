@@ -25,7 +25,7 @@ pub use sandbox::{
 pub(crate) use ifm::{resolve_infimum_bin, resolve_infimum_web_bin};
 
 pub(in crate::agent) use cargo::has_cargo_project;
-pub(in crate::agent) use describe::{describe_tool_ru, describe_tool_step};
+pub(in crate::agent) use describe::{describe_tool_localized, describe_tool_step};
 pub(in crate::agent) use ifm::append_play_tag_if_axw_present;
 pub(in crate::agent) use sandbox::resolve_sandboxed_subdir;
 

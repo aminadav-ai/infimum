@@ -311,7 +311,7 @@ export fn init_app(_seed: i64, _vw: i64, _vh: i64) -[Mem, Gpu, Net]-> i64 {
   StudioMem.view_mode = ViewMode::Chat;
   StudioMem.settings_open = 0;
   StudioMem.font_scale_pct = DEFAULT_FONT_SCALE_PCT;
-  StudioMem.currency_id = Currency::Ils;
+  StudioMem.currency_id = Currency::Usd;
   StudioMem.dev_mode = 0;
   StudioMem.total_milli_ils = 0;
   StudioMem.ai_running = 0;

@@ -121,7 +121,7 @@ pub fn bridge_settings_decode(resp_buf: i64) -[Mem]-> i64 {
   if found == 1 {
     StudioMem.theme = clamp_i64(bridge_parse_i64(resp_buf), 0, 1);
     StudioMem.font_scale_pct = clamp_i64(bridge_parse_i64(resp_buf), 80, 200);
-    StudioMem.currency_id = clamp_i64(bridge_parse_i64(resp_buf), 0, 2);
+    StudioMem.currency_id = clamp_i64(bridge_parse_i64(resp_buf), 0, 4);
     StudioMem.model_idx = clamp_i64(bridge_parse_i64(resp_buf), 0, 21);
     StudioMem.dev_mode = clamp_i64(bridge_parse_i64(resp_buf), 0, 1);
     StudioMem.confirm_external_mutations = clamp_i64(bridge_parse_i64(resp_buf), 0, 1);

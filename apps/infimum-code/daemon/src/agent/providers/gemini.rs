@@ -28,7 +28,7 @@ use crate::studio_abi::{
 };
 use crate::agent::tool_specs::{detect_tool_options, gemini_tool_declarations};
 use crate::agent::tools::{
-    append_play_tag_if_axw_present, describe_tool_ru, describe_tool_step, execute_native_tool,
+    append_play_tag_if_axw_present, describe_tool_localized, describe_tool_step, execute_native_tool,
     resolve_whitelisted_project,
 };
 use crate::policy::CapabilityPolicy;
@@ -340,22 +340,39 @@ where
         if ASYNC_CANCELLED.load(Ordering::SeqCst) {
             break;
         }
+        let ui_lang = current_lang_id();
         let is_last = step == max_agent_steps - 1;
         timeline_set_round((step + 1) as i64);
         let think_title = if step == 0 {
-            "Анализ задачи и планирование".to_string()
+            match ui_lang {
+                1 => "Анализ задачи и планирование".to_string(),
+                2 => "分析任务与制定计划".to_string(),
+                _ => "Analyzing task & planning".to_string(),
+            }
         } else if is_last {
-            "Формирование итогового ответа".to_string()
+            match ui_lang {
+                1 => "Формирование итогового ответа".to_string(),
+                2 => "生成最终回答".to_string(),
+                _ => "Synthesizing final answer".to_string(),
+            }
         } else {
-            format!("Раунд {}: обдумывание следующих шагов", step + 1)
+            match ui_lang {
+                1 => format!("Раунд {}: обдумывание следующих шагов", step + 1),
+                2 => format!("第 {} 轮：规划下一步", step + 1),
+                _ => format!("Round {}: reasoning next steps", step + 1),
+            }
         };
         let think_step_idx = timeline_push_step(STEP_KIND_THINK, think_title, model.to_string());
-        set_status(if step == 0 {
-            format!("Шаг 1/{max_agent_steps}: анализирую ({model})…")
-        } else if is_last {
-            format!("Шаг {max_agent_steps}/{max_agent_steps}: подвожу итог…")
-        } else {
-            format!("Шаг {}/{max_agent_steps}: думаю ({model})…", step + 1)
+        set_status(match (ui_lang, step == 0, is_last) {
+            (1, true, _) => format!("Шаг 1/{max_agent_steps}: анализирую ({model})…"),
+            (1, _, true) => format!("Шаг {max_agent_steps}/{max_agent_steps}: подвожу итог…"),
+            (1, _, _) => format!("Шаг {}/{max_agent_steps}: думаю ({model})…", step + 1),
+            (2, true, _) => format!("第 1/{max_agent_steps} 步：分析中（{model}）…"),
+            (2, _, true) => format!("第 {max_agent_steps}/{max_agent_steps} 步：总结回答…"),
+            (2, _, _) => format!("第 {}/{max_agent_steps} 步：思考中（{model}）…", step + 1),
+            (_, true, _) => format!("Step 1/{max_agent_steps}: analyzing ({model})…"),
+            (_, _, true) => format!("Step {max_agent_steps}/{max_agent_steps}: summarizing…"),
+            (_, _, _) => format!("Step {}/{max_agent_steps}: thinking ({model})…", step + 1),
         });
 
         // Cache-aligned non-destructive compaction: advances prefix compaction every 4 rounds
@@ -492,8 +509,9 @@ where
                     }
                     let fn_name = fc.get("name").and_then(|n| n.as_str()).unwrap_or("");
                     let fn_args = fc.get("args").cloned().unwrap_or_else(|| json!({}));
-                    let desc = describe_tool_ru(fn_name, &fn_args);
-                    let (st_kind, st_title, st_detail) = describe_tool_step(fn_name, &fn_args);
+                    let step_lang = current_lang_id();
+                    let desc = describe_tool_localized(fn_name, &fn_args, step_lang);
+                    let (st_kind, st_title, st_detail) = describe_tool_step(fn_name, &fn_args, step_lang);
                     let st_idx = timeline_push_step(st_kind, st_title, st_detail);
                     set_status(desc.clone());
                     action_log.push(desc);
@@ -698,7 +716,12 @@ where
     const MAX_ATTEMPTS: usize = 2;
     for attempt in 0..MAX_ATTEMPTS {
         if ASYNC_CANCELLED.load(Ordering::SeqCst) {
-            return Err("Отменено пользователем.".to_string());
+            let lang = current_lang_id();
+            return Err(match lang {
+                1 => "Отменено пользователем.",
+                2 => "已被用户取消。",
+                _ => "Cancelled by user.",
+            }.to_string());
         }
         match call_gemini_sse_once(url, hdr_cfg, req_path, model, step_num, max_steps, set_status) {
             Ok(turn) => return Ok(turn),
@@ -707,19 +730,31 @@ where
                 {
                     return Err(msg);
                 }
-                set_status(format!(
-                    "Шаг {step_num}/{max_steps}: повтор запроса ({model}) после обрыва связи…"
-                ));
+                let lang = current_lang_id();
+                set_status(match lang {
+                    1 => format!("Шаг {step_num}/{max_steps}: повтор запроса ({model}) после обрыва связи…"),
+                    2 => format!("第 {step_num}/{max_steps} 步：连接中断后重试（{model}）…"),
+                    _ => format!("Step {step_num}/{max_steps}: retrying ({model}) after disconnect…"),
+                });
                 for _ in 0..20 {
                     if ASYNC_CANCELLED.load(Ordering::SeqCst) {
-                        return Err("Отменено пользователем.".to_string());
+                        return Err(match lang {
+                            1 => "Отменено пользователем.",
+                            2 => "已被用户取消。",
+                            _ => "Cancelled by user.",
+                        }.to_string());
                     }
                     std::thread::sleep(std::time::Duration::from_millis(100));
                 }
             }
         }
     }
-    Err("Не удалось получить ответ от Gemini API.".to_string())
+    let lang = current_lang_id();
+    Err(match lang {
+        1 => "Не удалось получить ответ от Gemini API.",
+        2 => "无法从 Gemini API 获取响应。",
+        _ => "Failed to get a response from Gemini API.",
+    }.to_string())
 }
 
 pub(in crate::agent) fn call_gemini_sse_once<F>(
@@ -794,20 +829,34 @@ where
                     }
                     if acc.ingest_line(&line) && last_status_ts.elapsed().as_millis() >= 180 {
                         last_status_ts = Instant::now();
+                        let lang = current_lang_id();
                         if acc.fn_calls_seen > 0 {
-                            set_status(format!(
-                                "Шаг {step_num}/{max_steps}: готовлю инструмент ({model})…"
-                            ));
+                            set_status(match lang {
+                                1 => format!("Шаг {step_num}/{max_steps}: готовлю инструмент ({model})…"),
+                                2 => format!("第 {step_num}/{max_steps} 步：准备工具（{model}）…"),
+                                _ => format!("Step {step_num}/{max_steps}: preparing tool ({model})…"),
+                            });
                         } else if acc.answer_chars > 0 {
-                            set_status(format!(
-                                "Шаг {step_num}/{max_steps}: пишу ответ ({model}) • {} симв…",
-                                acc.answer_chars
-                            ));
+                            set_status(match lang {
+                                1 => format!(
+                                    "Шаг {step_num}/{max_steps}: пишу ответ ({model}) • {} симв…",
+                                    acc.answer_chars
+                                ),
+                                2 => format!(
+                                    "第 {step_num}/{max_steps} 步：撰写回答（{model}）• {} 字…",
+                                    acc.answer_chars
+                                ),
+                                _ => format!(
+                                    "Step {step_num}/{max_steps}: writing answer ({model}) • {} chars…",
+                                    acc.answer_chars
+                                ),
+                            });
                         } else if acc.thought_chars > 0 {
-                            set_status(format!(
-                                "Шаг {step_num}/{max_steps}: думаю ({model}) • {} симв…",
-                                acc.thought_chars
-                            ));
+                            set_status(match lang {
+                                1 => format!("Шаг {step_num}/{max_steps}: думаю ({model}) • {} симв…", acc.thought_chars),
+                                2 => format!("第 {step_num}/{max_steps} 步：思考中（{model}）• {} 字…", acc.thought_chars),
+                                _ => format!("Step {step_num}/{max_steps}: reasoning ({model}) • {} chars…", acc.thought_chars),
+                            });
                         }
                     }
                 }

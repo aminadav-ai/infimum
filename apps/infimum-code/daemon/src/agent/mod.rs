@@ -21,11 +21,11 @@ mod tests;
 pub use conversations::{
     active_conv_cell, active_conv_header, add_pending_image, clean_antigravity_user_text,
     attachment_to_gemini_part, attachment_to_openai_part, clear_pending_images, current_lang_id,
-    detect_system_lang_id, has_pending_images, import_antigravity_session_dir,
-    list_antigravity_sessions, list_saved_conversations, load_conversation_from_path,
-    load_native_settings, localized_default_attach_prompt, localized_new_chat_title,
-    localized_no_workspace_reply, pending_images_meta, remove_pending_image, save_active_conversation,
-    save_native_settings, set_loaded_conv_gpu_images, start_new_conversation,
+    default_currency_for_lang, detect_system_lang_id, has_pending_images,
+    import_antigravity_session_dir, list_antigravity_sessions, list_saved_conversations,
+    load_conversation_from_path, load_native_settings, localized_default_attach_prompt,
+    localized_new_chat_title, localized_no_workspace_reply, pending_images_meta, remove_pending_image,
+    save_active_conversation, save_native_settings, set_loaded_conv_gpu_images, start_new_conversation,
     take_loaded_conv_gpu_images, take_pending_images, ActiveConversation, AttachedImage,
     ConvMessage, NativeSettings,
 };

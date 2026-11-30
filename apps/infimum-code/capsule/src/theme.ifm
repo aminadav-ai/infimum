@@ -135,6 +135,8 @@ pub fn currency_short_label(cur_id: i64) -> str {
   match cur_id {
     Currency::Usd => "USD $",
     Currency::Eur => "EUR €",
+    Currency::Cny => "CNY ¥",
+    Currency::Rub => "RUB ₽",
     _ => "ILS ₪",
   }
 }
@@ -143,6 +145,8 @@ pub fn currency_menu_label(cur_id: i64) -> str {
   match cur_id {
     Currency::Usd => "USD ($)",
     Currency::Eur => "EUR (€)",
+    Currency::Cny => "CNY (¥)",
+    Currency::Rub => "RUB (₽)",
     _ => "ILS (₪)",
   }
 }

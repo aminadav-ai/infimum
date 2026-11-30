@@ -23,9 +23,9 @@
     {
       "name": "currency_id",
       "type": "i32",
-      "default": 0,
+      "default": 1,
       "min": 0,
-      "max": 2,
+      "max": 4,
       "capsule_field": "currency_id",
       "json_key": "currency_id"
     },
