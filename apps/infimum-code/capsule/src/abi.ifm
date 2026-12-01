@@ -82,7 +82,6 @@ pub enum Currency {
   Usd = 1,
   Eur = 2,
   Cny = 3,
-  Rub = 4,
 }
 
 pub enum ModelId {
@@ -164,7 +163,7 @@ pub layout StudioMem {
   view_mode: word,
   settings_open: word,
   font_scale_pct: word inv 80..=200,
-  currency_id: word inv 0..=4,
+  currency_id: word inv 0..=3,
   dev_mode: word inv 0..=1,
   confirm_external_mutations: word inv 0..=1,
   turbo_mode: word inv 0..=1,
@@ -337,8 +336,8 @@ pub layout StudioMem {
   // Scratch UTF-32 buffer for clickable `file:line` references in assistant messages
   link_path_tmp: words[512],
 
-  // UI Localization (0 = English, 1 = Russian, 2 = Chinese)
-  lang_id: word inv 0..=2,
+  // UI Localization (0 = English, 1 = Chinese)
+  lang_id: word inv 0..=1,
 
   // Composer Multi-Click (Double/Triple), Layout Cache & Undo/Redo Ring Buffer
   in_click_ms: word,

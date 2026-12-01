@@ -202,7 +202,7 @@ fn parse_forma_node<P: FormaHostParser>(p: &mut P) -> Result<FormaNode<P::Expr>,
         kind_name = format!("{kind_name}::{sub}");
     }
     let Some(kind) = FormaNodeKind::from_ident(&kind_name) else {
-        // Custom nested `forma` component call: `ScoreCard("Вы", score)`
+        // Custom nested `forma` component call: `ScoreCard("You", score)`
         let mut args = Vec::new();
         if p.peek().kind == TokenKind::LParen {
             p.advance();

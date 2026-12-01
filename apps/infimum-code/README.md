@@ -13,7 +13,7 @@
 ## Key Capabilities
 
 1. **Pure-Infimum Native GPU UI (`capsule/src/*.ifm` -> `capsule/infimum_code.ifw`):**
-   - Built with `Infimum.Forma` + 1-draw-call SDF GPU rendering, dark/light themes, scalable HiDPI Cyrillic/Latin typography (`80%–200%`), draggable sidebar width splitter, Markdown & table rendering, live "Ход работы" agent timeline, image paste (`Ctrl+V`), and delete confirmation dialogs for projects and individual conversations.
+   - Built with `Infimum.Forma` + 1-draw-call SDF GPU rendering, dark/light themes, scalable HiDPI Unicode typography (`80%–200%`), draggable sidebar width splitter, Markdown & table rendering, live "Activity" agent timeline, image paste (`Ctrl+V`), and delete confirmation dialogs for projects and individual conversations.
 2. **Multi-Provider LLM Menu & In-App API Key Management:**
    - Cascading provider submenus: **Google Gemini**, **OpenAI (`GPT-4.1`, `GPT-4.1 mini`, `o4-mini`)**, **DeepSeek**, **OpenRouter**, **Groq**, **Z.AI**, and **Mistral**.
    - Enter, save (`~/.env` with `0600` permissions), and live-test provider API keys directly inside Settings — no manual config editing required.

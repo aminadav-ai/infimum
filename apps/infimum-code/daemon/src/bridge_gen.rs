@@ -87,9 +87,9 @@ impl NativeSettings {
     pub fn clamp_all(mut self) -> Self {
         self.theme = self.theme.clamp(0, 1);
         self.font_scale_pct = self.font_scale_pct.clamp(80, 200);
-        self.currency_id = self.currency_id.clamp(0, 4);
+        self.currency_id = self.currency_id.clamp(0, 3);
         self.model_idx = self.model_idx.clamp(0, 21);
-        self.lang_id = self.lang_id.clamp(0, 2);
+        self.lang_id = self.lang_id.clamp(0, 1);
         self
     }
 
@@ -98,12 +98,12 @@ impl NativeSettings {
         Self {
             theme: (v.get("theme").and_then(|x| x.as_i64()).unwrap_or(d.theme as i64) as i32).clamp(0, 1),
             font_scale_pct: (v.get("font_scale_pct").and_then(|x| x.as_i64()).unwrap_or(d.font_scale_pct as i64) as i32).clamp(80, 200),
-            currency_id: (v.get("currency_id").and_then(|x| x.as_i64()).unwrap_or(d.currency_id as i64) as i32).clamp(0, 4),
+            currency_id: (v.get("currency_id").and_then(|x| x.as_i64()).unwrap_or(d.currency_id as i64) as i32).clamp(0, 3),
             model_idx: (v.get("model_idx").and_then(|x| x.as_i64()).unwrap_or(d.model_idx as i64) as i32).clamp(0, 21),
             dev_mode: v.get("dev_mode").and_then(|x| x.as_bool()).or_else(|| v.get("dev_mode").and_then(|x| x.as_i64()).map(|n| n != 0)).unwrap_or(d.dev_mode),
             confirm_external_mutations: v.get("confirm_external_mutations").and_then(|x| x.as_bool()).or_else(|| v.get("confirm_external_mutations").and_then(|x| x.as_i64()).map(|n| n != 0)).unwrap_or(d.confirm_external_mutations),
             turbo_mode: v.get("turbo_mode").and_then(|x| x.as_bool()).or_else(|| v.get("turbo_mode").and_then(|x| x.as_i64()).map(|n| n != 0)).unwrap_or(d.turbo_mode),
-            lang_id: (v.get("lang_id").and_then(|x| x.as_i64()).unwrap_or(d.lang_id as i64) as i32).clamp(0, 2),
+            lang_id: (v.get("lang_id").and_then(|x| x.as_i64()).unwrap_or(d.lang_id as i64) as i32).clamp(0, 1),
         }
     }
 
@@ -111,12 +111,12 @@ impl NativeSettings {
         Self {
             theme: (v.get("theme").and_then(|x| x.as_i64()).unwrap_or(prev.theme as i64) as i32).clamp(0, 1),
             font_scale_pct: (v.get("font_scale_pct").and_then(|x| x.as_i64()).unwrap_or(prev.font_scale_pct as i64) as i32).clamp(80, 200),
-            currency_id: (v.get("currency_id").and_then(|x| x.as_i64()).unwrap_or(prev.currency_id as i64) as i32).clamp(0, 4),
+            currency_id: (v.get("currency_id").and_then(|x| x.as_i64()).unwrap_or(prev.currency_id as i64) as i32).clamp(0, 3),
             model_idx: (v.get("model_idx").and_then(|x| x.as_i64()).unwrap_or(prev.model_idx as i64) as i32).clamp(0, 21),
             dev_mode: v.get("dev_mode").and_then(|x| x.as_bool()).or_else(|| v.get("dev_mode").and_then(|x| x.as_i64()).map(|n| n != 0)).unwrap_or(prev.dev_mode),
             confirm_external_mutations: v.get("confirm_external_mutations").and_then(|x| x.as_bool()).or_else(|| v.get("confirm_external_mutations").and_then(|x| x.as_i64()).map(|n| n != 0)).unwrap_or(prev.confirm_external_mutations),
             turbo_mode: v.get("turbo_mode").and_then(|x| x.as_bool()).or_else(|| v.get("turbo_mode").and_then(|x| x.as_i64()).map(|n| n != 0)).unwrap_or(prev.turbo_mode),
-            lang_id: (v.get("lang_id").and_then(|x| x.as_i64()).unwrap_or(prev.lang_id as i64) as i32).clamp(0, 2),
+            lang_id: (v.get("lang_id").and_then(|x| x.as_i64()).unwrap_or(prev.lang_id as i64) as i32).clamp(0, 1),
         }
     }
 
@@ -141,12 +141,12 @@ impl NativeSettings {
         Self {
             theme: nums.first().copied().unwrap_or(prev.theme).clamp(0, 1),
             font_scale_pct: nums.get(1).copied().unwrap_or(prev.font_scale_pct).clamp(80, 200),
-            currency_id: nums.get(2).copied().unwrap_or(prev.currency_id).clamp(0, 4),
+            currency_id: nums.get(2).copied().unwrap_or(prev.currency_id).clamp(0, 3),
             model_idx: nums.get(3).copied().unwrap_or(prev.model_idx).clamp(0, 21),
             dev_mode: nums.get(4).map(|&n| n != 0).unwrap_or(prev.dev_mode),
             confirm_external_mutations: nums.get(5).map(|&n| n != 0).unwrap_or(prev.confirm_external_mutations),
             turbo_mode: nums.get(6).map(|&n| n != 0).unwrap_or(prev.turbo_mode),
-            lang_id: nums.get(7).copied().unwrap_or(prev.lang_id).clamp(0, 2),
+            lang_id: nums.get(7).copied().unwrap_or(prev.lang_id).clamp(0, 1),
         }
     }
 

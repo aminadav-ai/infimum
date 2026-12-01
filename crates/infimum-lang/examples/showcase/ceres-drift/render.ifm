@@ -13,54 +13,54 @@ use "logic.ifm" as logic;
 
 fn theme_wall_mat(theme: i64) -> i64 {
   if theme == 6 {
-    PBR_REACTOR_ARMOR    // Зал Реактора — rusty_metal_grid (тяжёлая бронерешётка реактора)
+    PBR_REACTOR_ARMOR    // Reactor Hall — rusty_metal_grid (heavy reactor armor grid)
   } else if theme == 2 || theme == 5 || theme == 8 {
-    PBR_INDUSTRIAL_WALL  // Склад Оружия, Охранный Пост, Палуба 3 — painted_metal_shutter (тёмные ребристые панели)
+    PBR_INDUSTRIAL_WALL  // Armory, Security Outpost, Deck 3 — painted_metal_shutter (dark ribbed panels)
   } else if theme == 7 {
-    PBR_CEILING_STEEL    // Палуба 1: Рудная Шахта — rusty_metal_03 (тёмные изношенные стальные плиты)
+    PBR_CEILING_STEEL    // Deck 1: Ore Mine — rusty_metal_03 (dark weathered steel plates)
   } else {
-    PBR_STATION_WALL     // Шлюз Альфа, Атриум, Генераторы, Крио — blue_metal_plate (тёмные космические бронеплиты)
+    PBR_STATION_WALL     // Alpha Airlock, Atrium, Power Hall, Cryo — blue_metal_plate (dark station armor plates)
   }
 }
 
 fn theme_ceil_mat(theme: i64) -> i64 {
   if theme == 6 {
-    PBR_REACTOR_ARMOR    // Потолок Зала Реактора — rusty_metal_grid
+    PBR_REACTOR_ARMOR    // Reactor Hall ceiling — rusty_metal_grid
   } else if theme == 1 || theme == 3 || theme == 4 {
-    PBR_STATION_WALL     // Потолок Атриума / Генераторов / Крио — blue_metal_plate
+    PBR_STATION_WALL     // Atrium / Power Hall / Cryo ceiling — blue_metal_plate
   } else {
-    PBR_CEILING_STEEL    // Тёмный индустриальный металл на потолках — rusty_metal_03
+    PBR_CEILING_STEEL    // Dark industrial metal ceilings — rusty_metal_03
   }
 }
 
 fn theme_floor_mat(theme: i64) -> i64 {
   if theme == 0 || theme == 7 {
-    PBR_CONCRETE_FLOOR   // Шлюз Альфа и Нижняя Палуба 1: грубый тёмный ангарный бетон (hangar_concrete_floor)
+    PBR_CONCRETE_FLOOR   // Alpha Airlock & Lower Deck 1: rough dark hangar concrete
   } else {
-    PBR_GRATE_FLOOR      // Основные и верхние палубы: промышленная металлическая решётка (metal_grate_rusty)
+    PBR_GRATE_FLOOR      // Main and upper decks: industrial metal grating
   }
 }
 
 // Dark, moody sci-fi metal tints (120..185) so dynamic headlamp, plasma & neon trims pop!
 fn theme_wall_color(theme: i64) -> i64 {
   if theme == 0 {
-    pack_rgba(154, 172, 192, 255) // Шлюз Альфа — холодная тёмная сталь
+    pack_rgba(154, 172, 192, 255) // Alpha Airlock — cold dark steel
   } else if theme == 1 {
-    pack_rgba(148, 174, 196, 255) // Главный Атриум — тёмно-стальные бронеплиты
+    pack_rgba(148, 174, 196, 255) // Main Atrium — dark steel armor plates
   } else if theme == 2 {
-    pack_rgba(176, 152, 132, 255) // Склад Оружия — оружейная тёмная бронза
+    pack_rgba(176, 152, 132, 255) // West Armory — dark bronze
   } else if theme == 3 {
-    pack_rgba(158, 168, 188, 255) // Зал Генераторов — индустриальная электросталь
+    pack_rgba(158, 168, 188, 255) // East Power Hall — industrial steel
   } else if theme == 4 {
-    pack_rgba(136, 184, 194, 255) // Крио-Сектор — холодный циановый металл
+    pack_rgba(136, 184, 194, 255) // Cryo Sector — cold cyan metal
   } else if theme == 5 {
-    pack_rgba(182, 138, 144, 255) // Охранный Пост — тёмная багровая броня
+    pack_rgba(182, 138, 144, 255) // Security Outpost — dark crimson armor
   } else if theme == 6 {
-    pack_rgba(178, 136, 128, 255) // Ядро Реактора — тёмная реакторная сталь
+    pack_rgba(178, 136, 128, 255) // Reactor Core — dark reactor steel
   } else if theme == 7 {
-    pack_rgba(164, 142, 124, 255) // Нижняя палуба (П1) — тёмная рудная сталь
+    pack_rgba(164, 142, 124, 255) // Lower Deck (D1) — dark ore steel
   } else {
-    pack_rgba(156, 146, 186, 255) // Верхняя палуба (П3) — командный тёмно-графитовый металл
+    pack_rgba(156, 146, 186, 255) // Upper Deck (D3) — command dark graphite metal
   }
 }
 
@@ -78,15 +78,15 @@ fn theme_ceil_color(theme: i64) -> i64 {
 
 fn theme_floor_color(theme: i64) -> i64 {
   if theme == 0 {
-    pack_rgba(126, 134, 144, 255) // Шлюз Альфа — грубый тёмный бетон
+    pack_rgba(126, 134, 144, 255) // Alpha Airlock — rough dark concrete
   } else if theme == 7 {
-    pack_rgba(138, 126, 116, 255) // Палуба 1 — тёмный изношенный бетон
+    pack_rgba(138, 126, 116, 255) // Deck 1 — dark weathered concrete
   } else if theme == 6 {
-    pack_rgba(158, 128, 122, 255) // Реактор — тёмная металлическая решётка
+    pack_rgba(158, 128, 122, 255) // Reactor — dark metal grating
   } else if theme == 8 {
-    pack_rgba(138, 136, 166, 255) // Палуба 3 — графитовая решётка
+    pack_rgba(138, 136, 166, 255) // Deck 3 — graphite grating
   } else {
-    pack_rgba(138, 152, 168, 255) // Палуба 2 — тёмная промышленная решётка
+    pack_rgba(138, 152, 168, 255) // Deck 2 — dark industrial grating
   }
 }
 

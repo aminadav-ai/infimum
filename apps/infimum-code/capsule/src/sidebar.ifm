@@ -71,7 +71,7 @@ fn draw_sidebar_tree(rx: i64, ry: i64, rw: i64, rh: i64, clip_id: i64) -[Mem, Ne
 
   let title_x = logo_x + logo_sz + 8;
   let title_y = logo_y + (logo_sz - sm_sz) / 2;
-  ui_text(title_x, title_y, t3("PROJECTS", "ПРОЕКТЫ", "项目"), sm_sz, 1, col_muted(th), ClipId::Root);
+  ui_text(title_x, title_y, t2("PROJECTS", "项目"), sm_sz, 1, col_muted(th), ClipId::Root);
   ui_int(hdr_plus_x - plus_w - sf(20), title_y, StudioMem.proj_count, sm_sz, 2, col_muted(th), ClipId::Root);
 
   let add_btn_y = logo_y + (logo_sz - add_btn_h) / 2;
@@ -97,7 +97,7 @@ fn draw_sidebar_tree(rx: i64, ry: i64, rw: i64, rh: i64, clip_id: i64) -[Mem, Ne
   ui_rect(hdr_plus_x, add_btn_y, plus_w, add_btn_h, 5, 1, 0, if add_hov { col_accent() } else { col_surf(th) }, col_border(th), ClipId::Root);
   ui_text(hdr_plus_x + (plus_w - sm_sz) / 2, add_btn_y + (add_btn_h - ui_sz) / 2, "+", ui_sz, 1, if add_hov { pack_rgba(255, 255, 255, 255) } else { col_text(th) }, ClipId::Root);
 
-  // Sticky Segmented Switcher: Чаты | Файлы | Diff
+  // Sticky Segmented Switcher: Chats | Files | Diff
   let seg_y = logo_y + logo_sz + 8;
   let seg_w = clamp_i64(side_w - 28, 90, 560);
   let seg_h = clamp_i64(sm_sz + 10, 22, 34);
@@ -134,8 +134,8 @@ fn draw_sidebar_tree(rx: i64, ry: i64, rw: i64, rh: i64, clip_id: i64) -[Mem, Ne
     ui_rect(seg_x + tab_w * 2 + 1, seg_y + 2, tab2_w - 3, seg_h - 4, 5, 0, 0, col_surf2(th), 0, ClipId::Root);
   }
   let lbl_y = seg_y + (seg_h - sm_sz) / 2;
-  ui_text(seg_x + 10, lbl_y, t3("Chats", "Чаты", "对话"), sm_sz, if StudioMem.side_tab == 0 { 1 } else { 0 }, if StudioMem.side_tab == 0 { col_text(th) } else { col_muted(th) }, ClipId::Root);
-  ui_text(seg_x + tab_w + 10, lbl_y, t3("Files", "Файлы", "文件"), sm_sz, if StudioMem.side_tab == 1 { 1 } else { 0 }, if StudioMem.side_tab == 1 { col_text(th) } else { col_muted(th) }, ClipId::Root);
+  ui_text(seg_x + 10, lbl_y, t2("Chats", "对话"), sm_sz, if StudioMem.side_tab == 0 { 1 } else { 0 }, if StudioMem.side_tab == 0 { col_text(th) } else { col_muted(th) }, ClipId::Root);
+  ui_text(seg_x + tab_w + 10, lbl_y, t2("Files", "文件"), sm_sz, if StudioMem.side_tab == 1 { 1 } else { 0 }, if StudioMem.side_tab == 1 { col_text(th) } else { col_muted(th) }, ClipId::Root);
   let diff_lbl_x = seg_x + tab_w * 2 + 8;
   let diff_w_seg = ui_text(diff_lbl_x, lbl_y, "Diff", sm_sz, if StudioMem.side_tab == 2 { 1 } else { 0 }, if StudioMem.side_tab == 2 { col_text(th) } else if StudioMem.diff_count > 0 { col_emerald() } else { col_muted(th) }, ClipId::Root);
   if StudioMem.diff_count > 0 {
@@ -198,13 +198,13 @@ fn draw_sidebar_tree(rx: i64, ry: i64, rw: i64, rh: i64, clip_id: i64) -[Mem, Ne
       }
     }
     ui_rect(rx + 12, py, all_w, act_h, 6, 1, 0, if all_hov { col_accent() } else { col_surf(th) }, col_border(th), clip_id);
-    ui_text(rx + 22, py + (act_h - sm_sz) / 2, t3("Open full diff", "Открыть весь diff", "查看全部 Diff"), sm_sz, 1, if all_hov { pack_rgba(255, 255, 255, 255) } else { col_text(th) }, clip_id);
+    ui_text(rx + 22, py + (act_h - sm_sz) / 2, t2("Open full diff", "查看全部 Diff"), sm_sz, 1, if all_hov { pack_rgba(255, 255, 255, 255) } else { col_text(th) }, clip_id);
     ui_rect(rx + 12 + all_w + 6, py, ref_w, act_h, 6, 1, 0, if ref_hov { col_surf2(th) } else { col_surf(th) }, col_border(th), clip_id);
     ui_text(rx + 12 + all_w + 6 + (ref_w - sm_sz) / 2, py + (act_h - sm_sz) / 2, "R", sm_sz, 1, col_text(th), clip_id);
     py += act_h + 8;
 
     if StudioMem.diff_count <= 0 {
-      ui_text(rx + 16, py + 4, t3("No modified files", "Нет изменённых файлов", "没有修改的文件"), sm_sz, 0, col_muted(th), clip_id);
+      ui_text(rx + 16, py + 4, t2("No modified files", "没有修改的文件"), sm_sz, 0, col_muted(th), clip_id);
       py += sm_sz + 14;
     } else {
       let dcnt = clamp_i64(StudioMem.diff_count, 0, 64);
@@ -283,9 +283,9 @@ fn draw_sidebar_tree(rx: i64, ry: i64, rw: i64, rh: i64, clip_id: i64) -[Mem, Ne
   let clen = buf_len(StudioMem::convs_buf, CONVS_BUF_MAX_CHARS);
   let flen = buf_len(StudioMem::files_buf, 3500);
   if StudioMem.proj_count == 0 {
-    ui_text(rx + 16, py + 2, t3("Click + above to", "Нажмите + выше, чтобы", "点击上方 + 号"), sm_sz, 0, col_muted(th), clip_id);
+    ui_text(rx + 16, py + 2, t2("Click + above to", "点击上方 + 号"), sm_sz, 0, col_muted(th), clip_id);
     py += sm_sz + 4;
-    ui_text(rx + 16, py + 2, t3("add a workspace folder", "добавить рабочую папку", "添加工作区文件夹"), sm_sz, 0, col_muted(th), clip_id);
+    ui_text(rx + 16, py + 2, t2("add a workspace folder", "添加工作区文件夹"), sm_sz, 0, col_muted(th), clip_id);
     py += sm_sz + 10;
   }
   let mut pi = 0;
@@ -573,7 +573,7 @@ pub fn render_sidebar(side_w: i64, h: i64, foot_h: i64) -[Mem, Net]-> unit {
     forma_set_pointer(StudioMem.frame_mx, StudioMem.frame_my, StudioMem.frame_m_clicked, StudioMem.frame_wheel_dy);
   }
 
-  let settings_lbl = t3("⚙ Settings", "⚙ Настройки", "⚙ 设置");
+  let settings_lbl = t2("⚙ Settings", "⚙ 设置");
   let act = SidebarShell(sw, vh, fh, col_side(th), col_surf2(th), col_border(th), col_text(th), ui_sz, settings_lbl);
   if forma_hovered() {
     gfx_set_cursor(CursorKind::Pointer);

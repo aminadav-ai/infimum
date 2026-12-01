@@ -144,10 +144,10 @@ pub fn classify_external_mutation(
     match tool_name {
         "git_tool" => match subcommand {
             "push" => Some(ExternalMutationInfo {
-                title: "Подтвердить git push".to_string(),
+                title: "Confirm git push".to_string(),
                 command: cmd_preview,
                 workdir: workdir.to_string(),
-                risk: "Отправит локальные коммиты в удалённый Git-репозиторий.".to_string(),
+                risk: "Will push local commits to a remote Git repository.".to_string(),
             }),
             _ => None,
         },
@@ -167,10 +167,10 @@ pub fn classify_external_mutation(
                         || matches!(third, "put" | "delete" | "create" | "bulk")));
             if is_mutating {
                 Some(ExternalMutationInfo {
-                    title: "Подтвердить операцию Cloudflare Wrangler".to_string(),
+                    title: "Confirm Cloudflare Wrangler action".to_string(),
                     command: cmd_preview,
                     workdir: workdir.to_string(),
-                    risk: "Выполнит деплой или изменение ресурсов в Cloudflare.".to_string(),
+                    risk: "Will deploy or modify resources on Cloudflare.".to_string(),
                 })
             } else {
                 None
@@ -216,10 +216,10 @@ pub fn classify_external_mutation(
             };
             if is_mutating {
                 Some(ExternalMutationInfo {
-                    title: "Подтвердить действие GitHub CLI".to_string(),
+                    title: "Confirm GitHub CLI action".to_string(),
                     command: cmd_preview,
                     workdir: workdir.to_string(),
-                    risk: "Изменит состояние репозитория, PR, релиза или workflow на GitHub."
+                    risk: "Will modify repository, PR, release, or workflow state on GitHub."
                         .to_string(),
                 })
             } else {

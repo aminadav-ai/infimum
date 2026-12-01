@@ -80,14 +80,14 @@ fn std_json_v2_reader_int_dec64_bool_str_unicode_nested_and_array() {
           };
           assert(arr_sum == 42);
 
-          // Unicode \u041F ('П') + Cyrillic + \" escape decoding
-          let esc_doc = "{\"msg\":\"\\u041Fривет, \\\"мир\\\"!\"}".as_bytes();
+          // Unicode \u0395 ('Ε') + Greek + \" escape decoding
+          let esc_doc = "{\"msg\":\"\\u0395λλάδα, \\\"κόσμος\\\"!\"}".as_bytes();
           let pos = json_find_key(esc_doc, 0, "msg").unwrap_or(-1);
           assert(pos >= 0);
           let dst = DecBuf.out[..];
           let n = json_decode_str(esc_doc, pos, dst).unwrap_or(0);
           let dec_ok = if n > 0 && n <= dst.len {
-            bytes_eq(dst[0..n], "Привет, \"мир\"!".as_bytes())
+            bytes_eq(dst[0..n], "Ελλάδα, \"κόσμος\"!".as_bytes())
           } else {
             false
           };

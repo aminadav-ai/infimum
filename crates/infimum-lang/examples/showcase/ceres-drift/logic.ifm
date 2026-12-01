@@ -150,7 +150,7 @@ pub fn reset_ceres() -[Mem]-> unit {
   GameMem.tick = 0;
   GameMem.phase = GamePhase::Playing;
 
-  // Spawn inside Room 0 «ШЛЮЗ АЛЬФА» looking straight down Entry Tube 0 toward Главный Атриум!
+  // Spawn inside Room 0 "ALPHA AIRLOCK" looking straight down Entry Tube 0 toward Main Atrium!
   GameMem.ship_x = 0;
   GameMem.ship_y = 10000;
   GameMem.ship_z = 20400;
@@ -191,57 +191,57 @@ pub fn reset_ceres() -[Mem]-> unit {
   }
 
   // === 18 HANDCRAFTED FIXED DRONE PATROLS ACROSS THE 10 COMBAT ROOMS ===
-  // Room 1: Главный Атриум (First exhilarating dogfight!)
+  // Room 1: Main Atrium (First exhilarating dogfight!)
   spawn_drone_xyz(0, -1500, 10400, 8200, DroneKind::Scout);
   spawn_drone_xyz(1, 1500, 9600, 8200, DroneKind::Scout);
 
-  // Room 2: Склад Оружия (West Armory)
+  // Room 2: West Armory
   spawn_drone_xyz(2, -11800, 10300, 8400, DroneKind::Scout);
   spawn_drone_xyz(3, -10200, 9600, 9600, DroneKind::Vulcan);
 
-  // Room 3: Зал Генераторов (East Power Hall)
+  // Room 3: East Power Hall
   spawn_drone_xyz(4, 11800, 10300, 8400, DroneKind::Scout);
   spawn_drone_xyz(5, 10200, 9600, 9600, DroneKind::Vulcan);
 
-  // Room 4: Крио-Сектор (NW Coolant Bay)
+  // Room 4: NW Coolant Bay
   spawn_drone_xyz(6, -11800, 10400, -2700, DroneKind::Scout);
   spawn_drone_xyz(7, -10200, 9600, -1300, DroneKind::Vulcan);
 
-  // Room 5: Охранный Пост (NE Security Outpost)
+  // Room 5: NE Security Outpost
   spawn_drone_xyz(8, 11800, 10300, -2700, DroneKind::Vulcan);
   spawn_drone_xyz(9, 10200, 9700, -1300, DroneKind::Guardian);
 
-  // Room 6: Ядро Реактора (Boss Arena — Twin Guardians defending the Core!)
+  // Room 6: Reactor Core (Boss Arena — Twin Guardians defending the Core!)
   spawn_drone_xyz(10, -1900, 10400, -3400, DroneKind::Guardian);
   spawn_drone_xyz(11, 1900, 9600, -3400, DroneKind::Guardian);
 
-  // Room 7: Рудная Шахта (Deck 1 Lower Mine)
+  // Room 7: Ore Mine (Deck 1 Lower Mine)
   spawn_drone_xyz(12, -1200, 2200, 8400, DroneKind::Scout);
   spawn_drone_xyz(13, 1200, 1800, 9600, DroneKind::Vulcan);
 
-  // Room 8: Нижний Охладитель (Deck 1 Under Reactor)
+  // Room 8: Lower Cooler (Deck 1 Under Reactor)
   spawn_drone_xyz(14, 0, 2000, -2800, DroneKind::Vulcan);
 
-  // Room 9: Обзорный Мостик (Deck 3 Upper Command Deck)
+  // Room 9: Command Bridge (Deck 3 Upper Command Deck)
   spawn_drone_xyz(15, -1200, 18300, 8400, DroneKind::Scout);
   spawn_drone_xyz(16, 1200, 17700, 9600, DroneKind::Vulcan);
 
-  // Room 10: Купол Реактора (Deck 3 Reactor Overlook)
+  // Room 10: Reactor Dome (Deck 3 Reactor Overlook)
   spawn_drone_xyz(17, 0, 18200, -2800, DroneKind::Guardian);
 
   // === 12 MEMORABLE FIXED PICKUP CACHES (4 slots kept open for drone drops) ===
-  spawn_pickup_at(0, 0, 9400, 18300, PickupKind::Missiles);         // Шлюз Альфа (near Tube 0)
-  spawn_pickup_at(1, 2100, 9100, 10800, PickupKind::Shield);        // Главный Атриум
-  spawn_pickup_at(2, -12300, 9300, 10200, PickupKind::Missiles);    // Склад Оружия
-  spawn_pickup_at(3, -12300, 9300, 7800, PickupKind::Shield);       // Склад Оружия
-  spawn_pickup_at(4, 12300, 9300, 10200, PickupKind::Energy);       // Зал Генераторов
-  spawn_pickup_at(5, 12300, 9300, 7800, PickupKind::Shield);        // Зал Генераторов
-  spawn_pickup_at(6, -12100, 9300, -3200, PickupKind::Missiles);    // Крио-Сектор
-  spawn_pickup_at(7, 12100, 9300, -3200, PickupKind::Energy);       // Охранный Пост
-  spawn_pickup_at(8, 1500, 1300, 7600, PickupKind::Shield);         // Рудная Шахта (П1)
-  spawn_pickup_at(9, -1500, 1300, -3200, PickupKind::Missiles);     // Нижний Охладитель (П1)
-  spawn_pickup_at(10, -1500, 17300, 7600, PickupKind::Energy);      // Обзорный Мостик (П3)
-  spawn_pickup_at(11, 1500, 17300, -3200, PickupKind::Shield);      // Купол Реактора (П3)
+  spawn_pickup_at(0, 0, 9400, 18300, PickupKind::Missiles);         // Alpha Airlock (near Tube 0)
+  spawn_pickup_at(1, 2100, 9100, 10800, PickupKind::Shield);        // Main Atrium
+  spawn_pickup_at(2, -12300, 9300, 10200, PickupKind::Missiles);    // West Armory
+  spawn_pickup_at(3, -12300, 9300, 7800, PickupKind::Shield);       // West Armory
+  spawn_pickup_at(4, 12300, 9300, 10200, PickupKind::Energy);       // East Power Hall
+  spawn_pickup_at(5, 12300, 9300, 7800, PickupKind::Shield);        // East Power Hall
+  spawn_pickup_at(6, -12100, 9300, -3200, PickupKind::Missiles);    // Cryo Sector
+  spawn_pickup_at(7, 12100, 9300, -3200, PickupKind::Energy);       // Security Outpost
+  spawn_pickup_at(8, 1500, 1300, 7600, PickupKind::Shield);         // Ore Mine (D1)
+  spawn_pickup_at(9, -1500, 1300, -3200, PickupKind::Missiles);     // Lower Cooler (D1)
+  spawn_pickup_at(10, -1500, 17300, 7600, PickupKind::Energy);      // Command Bridge (D3)
+  spawn_pickup_at(11, 1500, 17300, -3200, PickupKind::Shield);      // Reactor Dome (D3)
 }
 
 // --- Damage & Reactor Destruction ---

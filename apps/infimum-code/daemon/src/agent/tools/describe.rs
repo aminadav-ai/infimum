@@ -1,5 +1,5 @@
 //! Localized UI titles and compact timeline metadata for native agent tools
-//! across English (`lang_id = 0`), Russian (`lang_id = 1`), and Chinese (`lang_id = 2`).
+//! across English (`lang_id = 0`) and Chinese (`lang_id = 1`).
 
 use serde_json::Value;
 
@@ -11,10 +11,9 @@ const STEP_KIND_SEARCH: i64 = STEP_KIND_TOOL;
 const STEP_KIND_VERIFY: i64 = STEP_KIND_CMD;
 
 #[inline]
-fn t3<'a>(lang_id: i32, en: &'a str, ru: &'a str, zh: &'a str) -> &'a str {
+fn t2<'a>(lang_id: i32, en: &'a str, zh: &'a str) -> &'a str {
     match lang_id {
-        1 => ru,
-        2 => zh,
+        1 => zh,
         _ => en,
     }
 }
@@ -27,68 +26,56 @@ pub(in crate::agent) fn describe_tool_localized(name: &str, args: &Value, lang_i
         "list_project_files" => {
             let sub = args.get("subdir").and_then(|v| v.as_str()).unwrap_or("");
             if sub.is_empty() {
-                t3(
-                    lang_id,
-                    "Listing project files…",
-                    "Изучаю структуру проекта…",
-                    "列出项目文件…",
-                )
-                .to_string()
+                t2(lang_id, "Listing project files…", "列出项目文件…").to_string()
             } else {
                 format!(
                     "{} {sub}…",
-                    t3(lang_id, "Listing files in", "Изучаю файлы в", "列出目录文件")
+                    t2(lang_id, "Listing files in", "列出目录文件")
                 )
             }
         }
         "search_project" => format!(
             "{} «{q}»…",
-            t3(lang_id, "Searching", "Ищу", "搜索")
+            t2(lang_id, "Searching", "搜索")
         ),
         "find_references" => {
             let sym = args.get("symbol").and_then(|v| v.as_str()).unwrap_or("");
             format!(
                 "{} {sym}…",
-                t3(
-                    lang_id,
-                    "Finding references to",
-                    "Ищу упоминания",
-                    "查找引用"
-                )
+                t2(lang_id, "Finding references to", "查找引用")
             )
         }
         "get_file_outline" => format!(
             "{} {p}…",
-            t3(lang_id, "Reading outline", "Читаю структуру", "读取大纲")
+            t2(lang_id, "Reading outline", "读取大纲")
         ),
         "read_project_file" => format!(
             "{} {p}…",
-            t3(lang_id, "Reading", "Читаю", "读取")
+            t2(lang_id, "Reading", "读取")
         ),
         "get_symbol" => {
             let sym = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
             format!(
                 "{} {sym} ({p})…",
-                t3(lang_id, "Reading symbol", "Читаю символ", "读取符号")
+                t2(lang_id, "Reading symbol", "读取符号")
             )
         }
         "replace_symbol" => {
             let sym = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
             format!(
                 "{} {sym} ({p})…",
-                t3(lang_id, "Updating symbol", "Обновляю символ", "更新符号")
+                t2(lang_id, "Updating symbol", "更新符号")
             )
         }
-        "apply_patch" => t3(
+        "apply_patch" => t2(
             lang_id,
             "Applying multi-file patch…",
-            "Применяю патч…",
             "应用多文件补丁…",
         )
         .to_string(),
         "edit_project_file" => format!(
             "{} {p}…",
-            t3(lang_id, "Editing", "Редактирую", "编辑")
+            t2(lang_id, "Editing", "编辑")
         ),
         "batch_edit_project_file" => {
             let cnt = args
@@ -97,31 +84,29 @@ pub(in crate::agent) fn describe_tool_localized(name: &str, args: &Value, lang_i
                 .map(|a| a.len())
                 .unwrap_or(0);
             match lang_id {
-                1 => format!("Пакетно редактирую {p} ({cnt} правок)…"),
-                2 => format!("批量编辑 {p}（{cnt} 处修改）…"),
+                1 => format!("批量编辑 {p}（{cnt} 处修改）…"),
                 _ => format!("Batch editing {p} ({cnt} edits)…"),
             }
         }
         "write_project_file" => format!(
             "{} {p}…",
-            t3(lang_id, "Writing", "Записываю", "写入")
+            t2(lang_id, "Writing", "写入")
         ),
         "delete_project_file" => format!(
             "{} {p}…",
-            t3(lang_id, "Deleting", "Удаляю", "删除")
+            t2(lang_id, "Deleting", "删除")
         ),
         "move_project_file" => {
             let from = args.get("from").and_then(|v| v.as_str()).unwrap_or("");
             let to = args.get("to").and_then(|v| v.as_str()).unwrap_or("");
             format!(
                 "{} {from} → {to}…",
-                t3(lang_id, "Moving", "Перемещаю", "移动")
+                t2(lang_id, "Moving", "移动")
             )
         }
-        "read_infimum_guide" => t3(
+        "read_infimum_guide" => t2(
             lang_id,
             "Reading Infimum Lang reference…",
-            "Читаю справочник Infimum Lang…",
             "阅读 Infimum Lang 参考文档…",
         )
         .to_string(),
@@ -129,35 +114,29 @@ pub(in crate::agent) fn describe_tool_localized(name: &str, args: &Value, lang_i
             let f = args.get("file").and_then(|v| v.as_str()).unwrap_or("list");
             format!(
                 "{} {f}…",
-                t3(lang_id, "Reading std/", "Читаю std/", "读取 std/")
+                t2(lang_id, "Reading std/", "读取 std/")
             )
         }
         "read_infimum_template" => {
             let k = args.get("kind").and_then(|v| v.as_str()).unwrap_or("list");
             format!(
                 "{} {k}…",
-                t3(
-                    lang_id,
-                    "Reading starter template",
-                    "Читаю шаблон капсулы",
-                    "读取胶囊模板"
-                )
+                t2(lang_id, "Reading starter template", "读取胶囊模板")
             )
         }
         "verify_infimum_file" => format!(
             "{} {p}…",
-            t3(lang_id, "Verifying (Z3)", "Верифицирую (Z3)", "Z3 形式验证")
+            t2(lang_id, "Verifying (Z3)", "Z3 形式验证")
         ),
         "compile_infimum_wasm" => format!(
             "{} {p}…",
-            t3(lang_id, "Compiling .ifw", "Компилирую .ifw", "编译 .ifw")
+            t2(lang_id, "Compiling .ifw", "编译 .ifw")
         ),
         "run_infimum_capsule" => format!(
             "{} {p}…",
-            t3(
+            t2(
                 lang_id,
                 "Running capsule in infimum-web",
-                "Запускаю капсулу в infimum-web",
                 "在 infimum-web 中运行胶囊"
             )
         ),
@@ -176,10 +155,9 @@ pub(in crate::agent) fn describe_tool_localized(name: &str, args: &Value, lang_i
         }
         "gh_cli" => {
             if args.get("wait_ci").and_then(|v| v.as_bool()).unwrap_or(false) {
-                t3(
+                t2(
                     lang_id,
                     "Waiting for GitHub Actions CI…",
-                    "Ожидаю GitHub Actions CI…",
                     "等待 GitHub Actions CI…",
                 )
                 .to_string()
@@ -207,26 +185,26 @@ pub(in crate::agent) fn describe_tool_localized(name: &str, args: &Value, lang_i
             let short: String = url.chars().take(48).collect();
             format!(
                 "{} {short}…",
-                t3(lang_id, "Fetching", "Загружаю", "抓取")
+                t2(lang_id, "Fetching", "抓取")
             )
         }
         "web_search" => {
             let short: String = q.chars().take(48).collect();
             format!(
                 "{} «{short}»…",
-                t3(lang_id, "Searching web", "Ищу в интернете", "网络搜索")
+                t2(lang_id, "Searching web", "网络搜索")
             )
         }
         "run_project_command" => {
             let short: String = cmd.chars().take(48).collect();
             format!(
                 "{} `{short}`…",
-                t3(lang_id, "Running", "Выполняю", "执行命令")
+                t2(lang_id, "Running", "执行命令")
             )
         }
         _ => format!(
             "{} {name}…",
-            t3(lang_id, "Calling", "Вызываю", "调用")
+            t2(lang_id, "Calling", "调用")
         ),
     }
 }
@@ -252,13 +230,7 @@ pub(in crate::agent) fn describe_tool_step(
             };
             (
                 STEP_KIND_SEARCH,
-                t3(
-                    lang_id,
-                    "List project files",
-                    "Обзор файлов проекта",
-                    "列出项目文件",
-                )
-                .to_string(),
+                t2(lang_id, "List project files", "列出项目文件").to_string(),
                 detail,
             )
         }
@@ -271,7 +243,7 @@ pub(in crate::agent) fn describe_tool_step(
             };
             (
                 STEP_KIND_SEARCH,
-                t3(lang_id, "Search code", "Поиск по коду", "搜索代码").to_string(),
+                t2(lang_id, "Search code", "搜索代码").to_string(),
                 detail,
             )
         }
@@ -285,13 +257,13 @@ pub(in crate::agent) fn describe_tool_step(
             };
             (
                 STEP_KIND_SEARCH,
-                t3(lang_id, "Find references", "Поиск ссылок (AST)", "查找引用 (AST)").to_string(),
+                t2(lang_id, "Find references", "查找引用 (AST)").to_string(),
                 detail,
             )
         }
         "get_file_outline" => (
             STEP_KIND_READ,
-            t3(lang_id, "File outline", "Структура файла", "文件大纲").to_string(),
+            t2(lang_id, "File outline", "文件大纲").to_string(),
             p.to_string(),
         ),
         "read_project_file" => {
@@ -304,7 +276,7 @@ pub(in crate::agent) fn describe_tool_step(
             };
             (
                 STEP_KIND_READ,
-                t3(lang_id, "Read file", "Чтение файла", "读取文件").to_string(),
+                t2(lang_id, "Read file", "读取文件").to_string(),
                 detail,
             )
         }
@@ -312,7 +284,7 @@ pub(in crate::agent) fn describe_tool_step(
             let sym = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
             (
                 STEP_KIND_READ,
-                t3(lang_id, "Read symbol", "Чтение символа", "读取符号").to_string(),
+                t2(lang_id, "Read symbol", "读取符号").to_string(),
                 format!("{p} :: {sym}"),
             )
         }
@@ -320,7 +292,7 @@ pub(in crate::agent) fn describe_tool_step(
             let sym = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
             (
                 STEP_KIND_EDIT,
-                t3(lang_id, "Update symbol", "Замена символа", "更新符号").to_string(),
+                t2(lang_id, "Update symbol", "更新符号").to_string(),
                 format!("{p} :: {sym}"),
             )
         }
@@ -342,15 +314,15 @@ pub(in crate::agent) fn describe_tool_step(
                 files.join(", ")
             };
             let title = if dry {
-                t3(lang_id, "Validate patch", "Проверка патча", "校验补丁")
+                t2(lang_id, "Validate patch", "校验补丁")
             } else {
-                t3(lang_id, "Apply patch", "Патч (unified diff)", "应用补丁")
+                t2(lang_id, "Apply patch", "应用补丁")
             };
             (STEP_KIND_EDIT, title.to_string(), detail)
         }
         "edit_project_file" => (
             STEP_KIND_EDIT,
-            t3(lang_id, "Edit file", "Правка файла", "编辑文件").to_string(),
+            t2(lang_id, "Edit file", "编辑文件").to_string(),
             p.to_string(),
         ),
         "batch_edit_project_file" => {
@@ -360,24 +332,23 @@ pub(in crate::agent) fn describe_tool_step(
                 .map(|a| a.len())
                 .unwrap_or(0);
             let detail = match lang_id {
-                1 => format!("{p} ({cnt} правок)"),
-                2 => format!("{p}（{cnt} 处）"),
+                1 => format!("{p}（{cnt} 处）"),
                 _ => format!("{p} ({cnt} edits)"),
             };
             (
                 STEP_KIND_EDIT,
-                t3(lang_id, "Batch edit", "Пакетная правка", "批量编辑").to_string(),
+                t2(lang_id, "Batch edit", "批量编辑").to_string(),
                 detail,
             )
         }
         "write_project_file" => (
             STEP_KIND_EDIT,
-            t3(lang_id, "Write file", "Запись файла", "写入文件").to_string(),
+            t2(lang_id, "Write file", "写入文件").to_string(),
             p.to_string(),
         ),
         "delete_project_file" => (
             STEP_KIND_EDIT,
-            t3(lang_id, "Delete file", "Удаление файла", "删除文件").to_string(),
+            t2(lang_id, "Delete file", "删除文件").to_string(),
             p.to_string(),
         ),
         "move_project_file" => {
@@ -385,26 +356,20 @@ pub(in crate::agent) fn describe_tool_step(
             let to = args.get("to").and_then(|v| v.as_str()).unwrap_or("");
             (
                 STEP_KIND_EDIT,
-                t3(lang_id, "Move file", "Перемещение файла", "移动文件").to_string(),
+                t2(lang_id, "Move file", "移动文件").to_string(),
                 format!("{from} → {to}"),
             )
         }
         "read_infimum_guide" => (
             STEP_KIND_READ,
-            t3(
-                lang_id,
-                "Infimum Lang reference",
-                "Справочник Infimum Lang",
-                "Infimum Lang 参考文档",
-            )
-            .to_string(),
+            t2(lang_id, "Infimum Lang reference", "Infimum Lang 参考文档").to_string(),
             "INFIMUM_LANG_GUIDE.md".to_string(),
         ),
         "read_infimum_std" => {
             let f = args.get("file").and_then(|v| v.as_str()).unwrap_or("list");
             (
                 STEP_KIND_READ,
-                t3(lang_id, "Read std module", "Чтение модуля std/", "读取 std 模块").to_string(),
+                t2(lang_id, "Read std module", "读取 std 模块").to_string(),
                 f.to_string(),
             )
         }
@@ -412,23 +377,23 @@ pub(in crate::agent) fn describe_tool_step(
             let k = args.get("kind").and_then(|v| v.as_str()).unwrap_or("list");
             (
                 STEP_KIND_READ,
-                t3(lang_id, "Capsule template", "Шаблон капсулы", "胶囊模板").to_string(),
+                t2(lang_id, "Capsule template", "胶囊模板").to_string(),
                 k.to_string(),
             )
         }
         "verify_infimum_file" => (
             STEP_KIND_VERIFY,
-            t3(lang_id, "Z3 verification", "Верификация Z3", "Z3 形式验证").to_string(),
+            t2(lang_id, "Z3 verification", "Z3 形式验证").to_string(),
             p.to_string(),
         ),
         "compile_infimum_wasm" => (
             STEP_KIND_VERIFY,
-            t3(lang_id, "Compile .ifw", "Компиляция .ifw", "编译 .ifw").to_string(),
+            t2(lang_id, "Compile .ifw", "编译 .ifw").to_string(),
             p.to_string(),
         ),
         "run_infimum_capsule" => (
             STEP_KIND_VERIFY,
-            t3(lang_id, "Run capsule", "Запуск капсулы", "运行胶囊").to_string(),
+            t2(lang_id, "Run capsule", "运行胶囊").to_string(),
             p.to_string(),
         ),
         "cargo_check" => {
@@ -449,10 +414,10 @@ pub(in crate::agent) fn describe_tool_step(
                 detail.push_str(&format!(" {flt}"));
             }
             let title = match act {
-                "test" => t3(lang_id, "Cargo tests", "Тесты Cargo", "Cargo 测试"),
+                "test" => t2(lang_id, "Cargo tests", "Cargo 测试"),
                 "clippy" => "Cargo clippy",
-                "build" => t3(lang_id, "Cargo build", "Сборка Cargo", "Cargo 构建"),
-                _ => t3(lang_id, "Cargo check", "Проверка Cargo", "Cargo 检查"),
+                "build" => t2(lang_id, "Cargo build", "Cargo 构建"),
+                _ => t2(lang_id, "Cargo check", "Cargo 检查"),
             };
             (STEP_KIND_VERIFY, title.to_string(), detail)
         }
@@ -506,26 +471,26 @@ pub(in crate::agent) fn describe_tool_step(
             let url = args.get("url").and_then(|v| v.as_str()).unwrap_or("");
             (
                 STEP_KIND_SEARCH,
-                t3(lang_id, "Fetch URL", "Загрузка URL", "抓取网页").to_string(),
+                t2(lang_id, "Fetch URL", "抓取网页").to_string(),
                 url.chars().take(72).collect(),
             )
         }
         "web_search" => (
             STEP_KIND_SEARCH,
-            t3(lang_id, "Web search", "Поиск в интернете", "网络搜索").to_string(),
+            t2(lang_id, "Web search", "网络搜索").to_string(),
             format!("«{}»", q.chars().take(64).collect::<String>()),
         ),
         "run_project_command" => {
             let short: String = cmd.chars().take(80).collect();
             (
                 STEP_KIND_CMD,
-                t3(lang_id, "Run command", "Команда терминала", "执行终端命令").to_string(),
+                t2(lang_id, "Run command", "执行终端命令").to_string(),
                 short,
             )
         }
         _ => (
             STEP_KIND_CMD,
-            format!("{} {name}", t3(lang_id, "Tool", "Инструмент", "工具")),
+            format!("{} {name}", t2(lang_id, "Tool", "工具")),
             String::new(),
         ),
     }

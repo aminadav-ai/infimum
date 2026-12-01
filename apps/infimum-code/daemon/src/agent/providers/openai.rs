@@ -177,8 +177,7 @@ where
         let ui_lang = current_lang_id();
         timeline_set_round((step + 1) as i64);
         set_status(match ui_lang {
-            1 => format!("Шаг {}/{max_openai_steps}: думаю ({display_model})…", step + 1),
-            2 => format!("第 {}/{max_openai_steps} 步：思考中（{display_model}）…", step + 1),
+            1 => format!("第 {}/{max_openai_steps} 步：思考中（{display_model}）…", step + 1),
             _ => format!("Step {}/{max_openai_steps}: thinking ({display_model})…", step + 1),
         });
 
@@ -247,11 +246,6 @@ where
             if attempt > 0 {
                 set_status(match ui_lang {
                     1 => format!(
-                        "Шаг {}/{max_openai_steps}: повтор запроса ({display_model}, попытка {}/3)…",
-                        step + 1,
-                        attempt + 1
-                    ),
-                    2 => format!(
                         "第 {}/{max_openai_steps} 步：重试请求（{display_model}，第 {}/3 次）…",
                         step + 1,
                         attempt + 1
@@ -314,14 +308,14 @@ where
                         let preview: String =
                             String::from_utf8_lossy(&o.stdout).chars().take(280).collect();
                         last_err_msg = if preview.trim().is_empty() {
-                            format!("Пустой ответ / обрыв связи от {display_model} (таймаут или сброс соединения)")
+                            format!("Empty response / connection reset from {display_model} (timeout or disconnect)")
                         } else {
-                            format!("Некорректный JSON от {display_model}: {preview}")
+                            format!("Invalid JSON from {display_model}: {preview}")
                         };
                     }
                 },
                 Err(_) => {
-                    last_err_msg = format!("Ошибка сети при обращении к {display_model} ({url}).");
+                    last_err_msg = format!("Network error contacting {display_model} ({url}).");
                 }
             }
         }
@@ -342,7 +336,7 @@ where
                 .and_then(|m| m.as_str())
                 .or_else(|| err.as_str())
                 .unwrap_or("API Error");
-            final_reply = format!("Ошибка {display_model}: {msg}");
+            final_reply = format!("Error from {display_model}: {msg}");
             break;
         }
 
@@ -465,22 +459,22 @@ where
                 .rev()
                 .map(|s| format!("• {s}"))
                 .collect();
-            format!("\n\nПоследние шаги:\n{}", tail.join("\n"))
+            format!("\n\nRecent steps:\n{}", tail.join("\n"))
         }
     };
 
     if ASYNC_CANCELLED.load(Ordering::SeqCst) {
         final_reply = if tool_steps == 0 {
-            format!("Генерация прервана пользователем (запрос к {display_model} остановлен).")
+            format!("Generation cancelled by user (request to {display_model} stopped).")
         } else {
             format!(
-                "Генерация прервана пользователем после {tool_steps} вызовов инструментов.{}",
+                "Generation cancelled by user after {tool_steps} tool calls.{}",
                 recent_log()
             )
         };
     } else if final_reply.trim().is_empty() {
         final_reply = format!(
-            "Выполнено вызовов инструментов: {tool_steps}, но финальный текстовый ответ не пришёл.{}",
+            "Completed {tool_steps} tool calls, but no final text reply was returned.{}",
             recent_log()
         );
     }
@@ -504,13 +498,13 @@ where
     let cache_tag = if total_cached_tok > 0 && (total_in_tok + total_cached_tok) > 0 {
         let pct = ((total_cached_tok as f64 / (total_in_tok + total_cached_tok) as f64) * 100.0)
             .round() as u64;
-        format!(" (кеш {pct}%)")
+        format!(" (cache {pct}%)")
     } else {
         String::new()
     };
     append_play_tag_if_axw_present(&mut final_reply, active_project);
     let meta_str = format!(
-        "{:.1} с • {:.2} ₪ • {} ток.{} • {display_model}",
+        "{:.1} s • {:.2} ₪ • {} tok{} • {display_model}",
         elapsed_tenths as f64 / 10.0,
         cost_milli_ils as f64 / 1000.0,
         total_tokens,

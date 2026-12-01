@@ -6331,7 +6331,7 @@ pub(super) fn expand_and_lower_forma_node(
         return Ok(out);
     }
 
-    // 3. Nested custom `forma` component call: `ScoreCard("Вы", score)` or `m::ScoreCard(...)`
+    // 3. Nested custom `forma` component call: `ScoreCard("You", score)` or `m::ScoreCard(...)`
     //    Lexical hygiene: lower arguments in CALLER's unit scope, then switch to TARGET's unit
     //    scope to expand & lower the component body with pre-lowered argument substitutions.
     if let Some((comp_name, args)) = node.component_call.take() {

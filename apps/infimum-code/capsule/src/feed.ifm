@@ -91,14 +91,14 @@ pub fn render_main_header(main_x: i64, main_w: i64, w: i64, top_h: i64) -[Mem, N
   } else {
     ui_text(
       main_x + 20, (top_h - hdr_sz) / 2,
-      t3("infimum-code.ifw / Autonomous AI IDE", "infimum-code.ifw / Автономная ИИ-студия", "infimum-code.ifw / 自主 AI 开发环境"),
+      t2("infimum-code.ifw / Autonomous AI IDE", "infimum-code.ifw / 自主 AI 开发环境"),
       hdr_sz, 1, col_text(th), ClipId::Root
     );
   }
 
   // Emerald toast pill in top-right header when selection is copied; otherwise compact Diff button
   if copy_toast_is_active(0) {
-    let toast_s = t3("✓ Copied to clipboard", "✓ Скопировано в буфер", "✓ 已复制到剪贴板");
+    let toast_s = t2("✓ Copied to clipboard", "✓ 已复制到剪贴板");
     let tw_p = clamp_i64(ui_text_width(toast_s, sm_sz, 1) + 26, 140, 280);
     let th_p = sm_sz + 12;
     let tx_p = w - tw_p - 16;
@@ -478,7 +478,7 @@ pub fn render_feed(
             let name_len = extract_play_name(text_ptr, play_pos, play_name_buf);
             if name_len > 0 {
               let p_sz = clamp_i64(sf(13), 13, 20);
-              let pass_lbl = t3("Passport", "Паспорт", "护照");
+              let pass_lbl = t2("Passport", "护照");
               let pass_w = clamp_i64(ui_text_width(pass_lbl, p_sz, 1) + 26, 86, 130);
               let lbl_w = (p_sz * 8) + tbuf_measure_word_px(play_name_buf, 0, name_len, p_sz, 1);
               let max_pb_w = max_i64(140, mtw - pass_w - 8);
@@ -529,7 +529,7 @@ pub fn render_feed(
           if tok_v > 0 {
             fx += fmt_dur_loc(fx, ty_f, el_t, ftr_sz, col_muted(th), col_muted(th), ClipId::Feed);
             fx += ui_text(fx + 2, ty_f, " • ", ftr_sz, 0, col_muted(th), ClipId::Feed);
-            let tok_unit = t3(" tok", " ток.", " 词元");
+            let tok_unit = t2(" tok", " 词元");
             let tw_n = ui_int(fx, ty_f, tok_v, ftr_sz, 0, col_muted(th), ClipId::Feed);
             ui_text(fx + tw_n, ty_f, tok_unit, ftr_sz, 0, col_muted(th), ClipId::Feed);
           }
@@ -599,7 +599,7 @@ pub fn render_feed(
       }
     }
 
-    // Live Non-Blocking Agent Activity Card ("Ход работы")
+    // Live Non-Blocking Agent Activity Card
     if StudioMem.ai_running == 1 {
       let was_killing = StudioMem.live_cmd_killing;
       let card_h = tl::draw_timeline_card(

@@ -258,7 +258,7 @@ pub fn pick_folder_dialog(initial_dir: Option<&Path>) -> Option<PathBuf> {
     cmd.args([
         "--file-selection",
         "--directory",
-        "--title=Добавить папку проекта в Infimum Code",
+        "--title=Add project folder to Infimum Code",
     ]);
     if let Some(dir) = initial_dir {
         if dir.is_dir() {

@@ -349,10 +349,10 @@ fn sse_accumulator_merges_text_and_preserves_thought_signature_on_tool_call() {
         r#"data: {"candidates":[{"content":{"role":"model","parts":[{"thought":true,"text":"step 2"}]}}]}"#,
     );
     acc.ingest_line(
-        r#"data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Привет, "}]}}]}"#,
+        r#"data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Hello, "}]}}]}"#,
     );
     acc.ingest_line(
-        r#"data: {"candidates":[{"content":{"role":"model","parts":[{"text":"мир!"}]}}]}"#,
+        r#"data: {"candidates":[{"content":{"role":"model","parts":[{"text":"world!"}]}}]}"#,
     );
     acc.ingest_line(
         r#"data: {"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"search_project","args":{"query":"foo"}},"thoughtSignature":"sig-abc-123"}]}}],"usageMetadata":{"promptTokenCount":1200,"candidatesTokenCount":85,"thoughtsTokenCount":315}}"#,
@@ -362,7 +362,7 @@ fn sse_accumulator_merges_text_and_preserves_thought_signature_on_tool_call() {
     assert_eq!(acc.parts.len(), 3);
     assert_eq!(acc.parts[0]["thought"], true);
     assert_eq!(acc.parts[0]["text"], "step 1 step 2");
-    assert_eq!(acc.parts[1]["text"], "Привет, мир!");
+    assert_eq!(acc.parts[1]["text"], "Hello, world!");
     assert_eq!(acc.parts[2]["functionCall"]["name"], "search_project");
     assert_eq!(acc.parts[2]["thoughtSignature"], "sig-abc-123");
     assert_eq!(acc.in_tokens, 1200);
@@ -405,13 +405,13 @@ fn timeline_encode_roundtrip_and_bounds() {
         max_rounds: 30,
         total_elapsed_tenths: 47,
         has_running_cmd: true,
-        thought_snippet: "Проверяю раскладку ленты".to_string(),
+        thought_snippet: "Checking feed layout".to_string(),
         steps: vec![
             AgentStep {
                 status: STEP_STATUS_DONE,
                 kind: STEP_KIND_THINK,
                 dur_tenths: 12,
-                title: "Анализ задачи".to_string(),
+                title: "Analyzing task".to_string(),
                 detail: "gemini-4-pro".to_string(),
                 output_tail: String::new(),
                 started_at: None,
@@ -420,7 +420,7 @@ fn timeline_encode_roundtrip_and_bounds() {
                 status: STEP_STATUS_RUNNING,
                 kind: STEP_KIND_CMD,
                 dur_tenths: 35,
-                title: "Команда терминала".to_string(),
+                title: "Run command".to_string(),
                 detail: "$ cargo test".to_string(),
                 output_tail: "running 19 tests\ntest ok".to_string(),
                 started_at: None,
@@ -435,7 +435,7 @@ fn timeline_encode_roundtrip_and_bounds() {
     assert_eq!(words[4], 1);
     assert_eq!(words[5], 2);
     let th_len = words[6] as usize;
-    assert_eq!(th_len, "Проверяю раскладку ленты".chars().count());
+    assert_eq!(th_len, "Checking feed layout".chars().count());
     let p0 = 7 + th_len;
     assert_eq!(words[p0], STEP_STATUS_DONE);
     assert_eq!(words[p0 + 1], STEP_KIND_THINK);
@@ -495,24 +495,24 @@ fn timeline_json_save_and_load_roundtrip() {
     ));
     let payload = json!({
         "project": "infimum-web",
-        "title": "Тест таймлайна",
+        "title": "Timeline test",
         "messages": [
-            { "role": "user", "content": "Проверь сборку" },
+            { "role": "user", "content": "Check the build" },
             {
                 "role": "assistant",
-                "content": "Сборка прошла успешно.",
+                "content": "Build succeeded.",
                 "timeline": {
                     "round": 2,
                     "max_rounds": 30,
                     "total_elapsed_tenths": 18,
                     "has_running_cmd": false,
-                    "thought_snippet": "Запускаю cargo check",
+                    "thought_snippet": "Running cargo check",
                     "steps": [
                         {
                             "status": STEP_STATUS_DONE,
                             "kind": STEP_KIND_CMD,
                             "dur_tenths": 14,
-                            "title": "Команда терминала",
+                            "title": "Run command",
                             "detail": "$ cargo check",
                             "output_tail": "Finished dev profile"
                         }
@@ -531,9 +531,9 @@ fn timeline_json_save_and_load_roundtrip() {
     let tl = loaded[1].2.as_ref().expect("expected assistant timeline");
     assert_eq!(tl.round, 2);
     assert_eq!(tl.total_elapsed_tenths, 18);
-    assert_eq!(tl.thought_snippet, "Запускаю cargo check");
+    assert_eq!(tl.thought_snippet, "Running cargo check");
     assert_eq!(tl.steps.len(), 1);
-    assert_eq!(tl.steps[0].title, "Команда терминала");
+    assert_eq!(tl.steps[0].title, "Run command");
     assert_eq!(tl.steps[0].output_tail, "Finished dev profile");
 }
 
@@ -1462,7 +1462,7 @@ fn turbo_mode_policy_and_bridge_roundtrip_work() {
         dev_mode: true,
         confirm_external_mutations: false,
         turbo_mode: true,
-        lang_id: 2,
+        lang_id: 1,
     };
     let wire = s.to_ifm_wire(true, true);
     let parts: Vec<&str> = wire.split_whitespace().collect();
@@ -1474,7 +1474,7 @@ fn turbo_mode_policy_and_bridge_roundtrip_work() {
     assert!(decoded.turbo_mode);
     assert!(decoded.dev_mode);
     assert!(!decoded.confirm_external_mutations);
-    assert_eq!(decoded.lang_id, 2);
+    assert_eq!(decoded.lang_id, 1);
     assert_eq!(crate::bridge_gen::APPROVAL_DECISION_ALLOW_ALWAYS, 2);
 }
 

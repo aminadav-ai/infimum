@@ -345,31 +345,25 @@ where
         timeline_set_round((step + 1) as i64);
         let think_title = if step == 0 {
             match ui_lang {
-                1 => "Анализ задачи и планирование".to_string(),
-                2 => "分析任务与制定计划".to_string(),
+                1 => "分析任务与制定计划".to_string(),
                 _ => "Analyzing task & planning".to_string(),
             }
         } else if is_last {
             match ui_lang {
-                1 => "Формирование итогового ответа".to_string(),
-                2 => "生成最终回答".to_string(),
+                1 => "生成最终回答".to_string(),
                 _ => "Synthesizing final answer".to_string(),
             }
         } else {
             match ui_lang {
-                1 => format!("Раунд {}: обдумывание следующих шагов", step + 1),
-                2 => format!("第 {} 轮：规划下一步", step + 1),
+                1 => format!("第 {} 轮：规划下一步", step + 1),
                 _ => format!("Round {}: reasoning next steps", step + 1),
             }
         };
         let think_step_idx = timeline_push_step(STEP_KIND_THINK, think_title, model.to_string());
         set_status(match (ui_lang, step == 0, is_last) {
-            (1, true, _) => format!("Шаг 1/{max_agent_steps}: анализирую ({model})…"),
-            (1, _, true) => format!("Шаг {max_agent_steps}/{max_agent_steps}: подвожу итог…"),
-            (1, _, _) => format!("Шаг {}/{max_agent_steps}: думаю ({model})…", step + 1),
-            (2, true, _) => format!("第 1/{max_agent_steps} 步：分析中（{model}）…"),
-            (2, _, true) => format!("第 {max_agent_steps}/{max_agent_steps} 步：总结回答…"),
-            (2, _, _) => format!("第 {}/{max_agent_steps} 步：思考中（{model}）…", step + 1),
+            (1, true, _) => format!("第 1/{max_agent_steps} 步：分析中（{model}）…"),
+            (1, _, true) => format!("第 {max_agent_steps}/{max_agent_steps} 步：总结回答…"),
+            (1, _, _) => format!("第 {}/{max_agent_steps} 步：思考中（{model}）…", step + 1),
             (_, true, _) => format!("Step 1/{max_agent_steps}: analyzing ({model})…"),
             (_, _, true) => format!("Step {max_agent_steps}/{max_agent_steps}: summarizing…"),
             (_, _, _) => format!("Step {}/{max_agent_steps}: thinking ({model})…", step + 1),
@@ -572,22 +566,22 @@ where
                 .rev()
                 .map(|s| format!("• {s}"))
                 .collect();
-            format!("\n\nПоследние шаги:\n{}", tail.join("\n"))
+            format!("\n\nRecent steps:\n{}", tail.join("\n"))
         }
     };
 
     if ASYNC_CANCELLED.load(Ordering::SeqCst) {
         final_reply = if tool_steps == 0 {
-            "Генерация прервана пользователем (запрос к API остановлен).".to_string()
+            "Generation cancelled by user (API request stopped).".to_string()
         } else {
             format!(
-                "Генерация прервана пользователем после {tool_steps} вызовов инструментов.{}",
+                "Generation cancelled by user after {tool_steps} tool calls.{}",
                 recent_log()
             )
         };
     } else if final_reply.trim().is_empty() {
         final_reply = format!(
-            "Выполнено вызовов инструментов: {tool_steps}, но финальный текстовый ответ не пришёл.{}",
+            "Completed {tool_steps} tool calls, but no final text reply was returned.{}",
             recent_log()
         );
     }
@@ -611,14 +605,14 @@ where
     let cache_tag = if total_cached_tok > 0 && (total_in_tok + total_cached_tok) > 0 {
         let pct = ((total_cached_tok as f64 / (total_in_tok + total_cached_tok) as f64) * 100.0)
             .round() as u64;
-        format!(" (кеш {pct}%)")
+        format!(" (cache {pct}%)")
     } else {
         String::new()
     };
 
     append_play_tag_if_axw_present(&mut final_reply, active_project);
     let meta_str = format!(
-        "{:.1} с • {:.2} ₪ • {} ток.{} • {model}",
+        "{:.1} s • {:.2} ₪ • {} tok{} • {model}",
         elapsed_tenths as f64 / 10.0,
         cost_milli_ils as f64 / 1000.0,
         total_tokens,
@@ -718,8 +712,7 @@ where
         if ASYNC_CANCELLED.load(Ordering::SeqCst) {
             let lang = current_lang_id();
             return Err(match lang {
-                1 => "Отменено пользователем.",
-                2 => "已被用户取消。",
+                1 => "已被用户取消。",
                 _ => "Cancelled by user.",
             }.to_string());
         }
@@ -732,15 +725,13 @@ where
                 }
                 let lang = current_lang_id();
                 set_status(match lang {
-                    1 => format!("Шаг {step_num}/{max_steps}: повтор запроса ({model}) после обрыва связи…"),
-                    2 => format!("第 {step_num}/{max_steps} 步：连接中断后重试（{model}）…"),
+                    1 => format!("第 {step_num}/{max_steps} 步：连接中断后重试（{model}）…"),
                     _ => format!("Step {step_num}/{max_steps}: retrying ({model}) after disconnect…"),
                 });
                 for _ in 0..20 {
                     if ASYNC_CANCELLED.load(Ordering::SeqCst) {
                         return Err(match lang {
-                            1 => "Отменено пользователем.",
-                            2 => "已被用户取消。",
+                            1 => "已被用户取消。",
                             _ => "Cancelled by user.",
                         }.to_string());
                     }
@@ -751,8 +742,7 @@ where
     }
     let lang = current_lang_id();
     Err(match lang {
-        1 => "Не удалось получить ответ от Gemini API.",
-        2 => "无法从 Gemini API 获取响应。",
+        1 => "无法从 Gemini API 获取响应。",
         _ => "Failed to get a response from Gemini API.",
     }.to_string())
 }
@@ -797,7 +787,7 @@ where
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| (format!("Не удалось запустить curl для Gemini API: {e}"), false))?;
+        .map_err(|e| (format!("Failed to launch curl for Gemini API: {e}"), false))?;
 
     ASYNC_GEMINI_PID.store(child.id(), Ordering::SeqCst);
     if let Some(mut stdin) = child.stdin.take() {
@@ -832,17 +822,12 @@ where
                         let lang = current_lang_id();
                         if acc.fn_calls_seen > 0 {
                             set_status(match lang {
-                                1 => format!("Шаг {step_num}/{max_steps}: готовлю инструмент ({model})…"),
-                                2 => format!("第 {step_num}/{max_steps} 步：准备工具（{model}）…"),
+                                1 => format!("第 {step_num}/{max_steps} 步：准备工具（{model}）…"),
                                 _ => format!("Step {step_num}/{max_steps}: preparing tool ({model})…"),
                             });
                         } else if acc.answer_chars > 0 {
                             set_status(match lang {
                                 1 => format!(
-                                    "Шаг {step_num}/{max_steps}: пишу ответ ({model}) • {} симв…",
-                                    acc.answer_chars
-                                ),
-                                2 => format!(
                                     "第 {step_num}/{max_steps} 步：撰写回答（{model}）• {} 字…",
                                     acc.answer_chars
                                 ),
@@ -853,8 +838,7 @@ where
                             });
                         } else if acc.thought_chars > 0 {
                             set_status(match lang {
-                                1 => format!("Шаг {step_num}/{max_steps}: думаю ({model}) • {} симв…", acc.thought_chars),
-                                2 => format!("第 {step_num}/{max_steps} 步：思考中（{model}）• {} 字…", acc.thought_chars),
+                                1 => format!("第 {step_num}/{max_steps} 步：思考中（{model}）• {} 字…", acc.thought_chars),
                                 _ => format!("Step {step_num}/{max_steps}: reasoning ({model}) • {} chars…", acc.thought_chars),
                             });
                         }
@@ -875,7 +859,7 @@ where
         .to_string();
 
     if ASYNC_CANCELLED.load(Ordering::SeqCst) {
-        return Err(("Отменено пользователем.".to_string(), false));
+        return Err(("Cancelled by user.".to_string(), false));
     }
 
     if let Some(err) = acc.api_error {
@@ -902,21 +886,21 @@ where
         let retryable =
             matches!(exit_code, 7 | 18 | 28 | 35 | 52 | 56) || acc.raw_non_sse.trim().is_empty();
         let detail = if !stderr_txt.is_empty() {
-            format!("Ошибка соединения с Gemini API (curl код {exit_code}): {stderr_txt}")
+            format!("Gemini API connection error (curl exit {exit_code}): {stderr_txt}")
         } else if !acc.raw_non_sse.trim().is_empty() {
             let preview: String = acc.raw_non_sse.trim().chars().take(240).collect();
-            format!("Некорректный ответ Gemini API (curl код {exit_code}): {preview}")
+            format!("Invalid Gemini API response (curl exit {exit_code}): {preview}")
         } else {
-            format!("Пустой ответ от Gemini API (curl код {exit_code}; возможно, обрыв сети или таймаут ожидания).")
+            format!("Empty response from Gemini API (curl exit {exit_code}; possible network disconnect or timeout).")
         };
         return Err((detail, retryable));
     }
 
     if exit_code != 0 && acc.answer_chars == 0 && acc.fn_calls_seen == 0 {
         let detail = if stderr_txt.is_empty() {
-            format!("Поток Gemini API оборвался до получения ответа (curl код {exit_code}).")
+            format!("Gemini API stream ended before receiving a response (curl exit {exit_code}).")
         } else {
-            format!("Поток Gemini API оборвался до получения ответа (curl код {exit_code}): {stderr_txt}")
+            format!("Gemini API stream ended before receiving a response (curl exit {exit_code}): {stderr_txt}")
         };
         return Err((detail, matches!(exit_code, 18 | 28 | 52 | 56)));
     }

@@ -233,7 +233,7 @@ fn test_forma_demo_compiles_to_ifw_and_passes_infimum_web_headless_check() {
 
 #[test]
 fn test_forma2_fit_content_and_justify_space_between() {
-    // Reproduces the Infimum Code Native sidebar footer ("Настройки" + "119.2 МБ")
+    // Reproduces the Infimum Code Native sidebar footer ("Settings" + "119.2 MB")
     // using Forma 2.0 `w: fit`, `h: fit`, and `justify: space_between`.
     let src = r#"
 forma SidebarFooter(sb_w: i64, bg_col: i64, text_col: i64, green_col: i64)
@@ -242,9 +242,9 @@ forma SidebarFooter(sb_w: i64, bg_col: i64, text_col: i64, green_col: i64)
 {
   Row(x: 0, y: 0, w: sb_w, h: 42, pad_x: 12, justify: space_between, align: center, bg: bg_col) {
     Button(id: 1, w: fit, h: fit, pad_x: 8, pad_y: 6, radius: 6, bg: bg_col, on_click: 1) {
-      Text("Настройки", size: 14, color: text_col)
+      Text("Settings", size: 14, color: text_col)
     }
-    Text("119.2 МБ", size: 13, color: green_col)
+    Text("119.2 MB", size: 13, color: green_col)
   }
 }
 "#;
@@ -268,8 +268,8 @@ forma SidebarFooter(sb_w: i64, bg_col: i64, text_col: i64, green_col: i64)
 
 #[test]
 fn test_forma2_shrink_and_ellipsis_prevents_overflow() {
-    // Reproduces the "Ход работы" bar with arbitrary dynamic summary text on the left
-    // and fixed right label ("развернуть"). `shrink: 1` guarantees no overflow for ANY string.
+    // Reproduces the Activity bar with arbitrary dynamic summary text on the left
+    // and fixed right label ("expand"). `shrink: 1` guarantees no overflow for ANY string.
     let src = r#"
 forma TimelineHeader(bar_w: i64, summary: str, bg_col: i64, text_col: i64, accent_col: i64)
   req bar_w >= 240
@@ -278,7 +278,7 @@ forma TimelineHeader(bar_w: i64, summary: str, bg_col: i64, text_col: i64, accen
   Row(x: 0, y: 0, w: bar_w, h: 32, pad_x: 12, gap: 8, align: center, bg: bg_col) {
     Text(summary, size: 12, color: text_col, shrink: 1, overflow: ellipsis)
     Spacer(grow: 1)
-    Text("развернуть", size: 12, color: accent_col)
+    Text("expand", size: 12, color: accent_col)
   }
 }
 "#;
@@ -302,7 +302,7 @@ forma UnsafeTimelineHeader(bar_w: i64, summary: str, bg_col: i64, text_col: i64,
   Row(x: 0, y: 0, w: bar_w, h: 32, pad_x: 12, gap: 8, align: center, bg: bg_col) {
     Text(summary, size: 12, color: text_col)
     Spacer(grow: 1)
-    Text("развернуть", size: 12, color: accent_col)
+    Text("expand", size: 12, color: accent_col)
   }
 }
 "#;
@@ -331,16 +331,16 @@ forma Forma2Demo(vw: i64, vh: i64, summary: str)
     Row(h: 36, pad_x: 12, gap: 8, align: center, radius: 8, bg: 4280296747) {
       Text(summary, size: 13, color: 4293849848, shrink: 1, overflow: ellipsis)
       Spacer(grow: 1)
-      Text("развернуть", size: 13, color: 4284193791)
+      Text("expand", size: 13, color: 4284193791)
     }
     Box(grow: 1, pad: 12, radius: 8, bg: 4279769635) {
-      Text("Длинный многострочный текст в Infimum.Forma 2.0 с автоматическим переносом строк внутри контейнера.", size: 14, color: 4293849848, grow: 1, overflow: wrap)
+      Text("Long multiline text in Infimum.Forma 2.0 with automatic word wrapping inside the container.", size: 14, color: 4293849848, grow: 1, overflow: wrap)
     }
     Row(h: 40, pad_x: 12, justify: space_between, align: center, radius: 8, bg: 4280296747) {
       Button(id: 1, w: fit, h: fit, pad_x: 10, pad_y: 6, radius: 6, bg: 4281415488, on_click: 1) {
-        Text("Настройки", size: 14, color: 4294967295)
+        Text("Settings", size: 14, color: 4294967295)
       }
-      Text("119.2 МБ", size: 13, color: 4281856625)
+      Text("119.2 MB", size: 13, color: 4281856625)
     }
   }
 }
@@ -354,7 +354,7 @@ export fn step_ui(vw: i64, vh: i64, mx: i64, my: i64, m_down: i64, m_clicked: i6
   forma_set_pointer(mx, my, m_clicked, wheel_dy);
   let w = if vw < 320 { 320 } else { vw };
   let h = if vh < 240 { 240 } else { vh };
-  let _ = Forma2Demo(w, h, "Ход работы: 76 шагов (посл. 32) за 4 мин 30 с — очень длинный текст");
+  let _ = Forma2Demo(w, h, "Activity: 76 actions (last 32) in 4m 30s — very long summary text");
   gfx_prim_count()
 }
 
@@ -431,8 +431,8 @@ export fn step_ui(vw: i64, vh: i64, mx: i64, my: i64, _m_down: i64, m_clicked: i
   let bw = ui_badge(28, 28, "Forma 2.0", 13, theme_accent(), pack_rgba(255, 255, 255, 255), 0);
   let _ = fmt_duration(28 + bw + 12, 32, 2705, 13, theme_text(th), theme_muted(th), 0);
   let _ = fmt_mb(28, 64, 1192, 13, theme_success(), theme_success(), 0);
-  let _ = fmt_text_ellipsis(28, 90, 180, "Длинная строка, которая должна аккуратно обрезаться с многоточием", sz, 0, theme_text(th), 0);
-  let _ = ui_button(28, 120, 140, 34, "Настройки", sz, th, true, mx, my, m_clicked, 0);
+  let _ = fmt_text_ellipsis(28, 90, 180, "A long string that should be cleanly truncated with an ellipsis", sz, 0, theme_text(th), 0);
+  let _ = ui_button(28, 120, 140, 34, "Settings", sz, th, true, mx, my, m_clicked, 0);
   ui_progress_bar(28, 168, 220, 10, 76, 100, theme_surf2(th), theme_accent(), 0);
   ui_scrollbar_v(w - 26, 24, h - 48, 120, 600, h - 48, th, false, 0);
   ui_divider(28, 192, w - 56, th, 0);
@@ -592,14 +592,14 @@ forma WidgetScreen(vw: i64, vh: i64, dark: bool)
   Box(x: 0, y: 0, w: vw, h: vh, bg: 0xFF0F172A, align: center) {
     Col(w: 440, h: 240, pad: 20, gap: 16, bg: 0xFF1E293B, border: 1, border_col: 0xFF334155, radius: 12) {
       Row(h: 32, gap: 12, align: center) {
-        Text("Тёмная тема", grow: 1, size: 15, color: 0xFFF8FAFC)
+        Text("Dark theme", grow: 1, size: 15, color: 0xFFF8FAFC)
         Toggle(id: 10, checked: dark, bind: WidgetDemo::dark_mode, on_change: 101)
       }
       Row(h: 32, gap: 12, align: center) {
-        Text("Масштаб", w: 100, size: 15, color: 0xFFF8FAFC)
+        Text("Scale", w: 100, size: 15, color: 0xFFF8FAFC)
         Slider(id: 11, grow: 1, bind: WidgetDemo::font_scale, min: 80, max: 200, step: 5, on_change: 102)
       }
-      TextInput(id: 12, grow: 1, h: 36, buf: WidgetDemo::api_key, max_len: 120, mask: true, placeholder: "Вставьте ключ...", on_change: 103, on_submit: 104)
+      TextInput(id: 12, grow: 1, h: 36, buf: WidgetDemo::api_key, max_len: 120, mask: true, placeholder: "Paste key...", on_change: 103, on_submit: 104)
     }
   }
 }

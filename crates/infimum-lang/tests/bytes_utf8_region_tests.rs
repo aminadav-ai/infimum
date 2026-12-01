@@ -172,27 +172,27 @@ fn std_utf8_and_bytes_slice_primitives_verify_and_run() {
           c: bytes[32],
         }
 
-        export fn roundtrip_cyrillic() -[Mem]-> i64 {
-          // Encode "Привет" (6 Cyrillic codepoints -> 12 UTF-8 bytes)
+        export fn roundtrip_multibyte() -[Mem]-> i64 {
+          // Encode "Ελλάδα" (6 Greek 2-byte codepoints -> 12 UTF-8 bytes)
           let mut pos = 0;
           let s = UtfBuf.b[0..32];
-          pos += utf8_encode(1055, s, pos); // П
-          pos += utf8_encode(1088, s, pos); // р
-          pos += utf8_encode(1080, s, pos); // и
-          pos += utf8_encode(1074, s, pos); // в
-          pos += utf8_encode(1077, s, pos); // е
-          pos += utf8_encode(1090, s, pos); // т
+          pos += utf8_encode(917, s, pos); // U+0395
+          pos += utf8_encode(955, s, pos); // U+03BB
+          pos += utf8_encode(955, s, pos); // U+03BB
+          pos += utf8_encode(940, s, pos); // U+03AC
+          pos += utf8_encode(948, s, pos); // U+03B4
+          pos += utf8_encode(945, s, pos); // U+03B1
           pos
         }
 
         test "utf8 encode, decode, prev/next char pos, and bytes_* work" {
-          let byte_len = roundtrip_cyrillic();
+          let byte_len = roundtrip_multibyte();
           assert(byte_len == 12);
           let view = UtfBuf.b[0..12];
           let (cp0, p1) = utf8_decode_next(view, 0);
-          assert(cp0 == 1055 && p1 == 2);
+          assert(cp0 == 917 && p1 == 2);
           let (cp1, p2) = utf8_decode_next(view, p1);
-          assert(cp1 == 1088 && p2 == 4);
+          assert(cp1 == 955 && p2 == 4);
           assert(utf8_next_char_pos(view, 0) == 2);
           assert(utf8_prev_char_pos(view, 12) == 10);
           assert(utf8_prev_char_pos(view, 2) == 0);
@@ -231,9 +231,9 @@ fn utf8_str_len_subslice_as_str_and_readonly_guard() {
         fn greet_len(s: str) -> i64 { s.len }
 
         export fn run_utf8_str_ops() -[Mem]-> i64 {
-          let ru: str = "Привет";
-          let (cp0, p1) = utf8_decode_next(ru.as_bytes(), 0);
-          let (cp1, p2) = utf8_decode_next(ru.as_bytes(), p1);
+          let gr: str = "Ελλάδα";
+          let (cp0, p1) = utf8_decode_next(gr.as_bytes(), 0);
+          let (cp1, p2) = utf8_decode_next(gr.as_bytes(), p1);
 
           let hello: str = "hello, world!";
           let sub: [u8] = hello[7..12];
@@ -244,14 +244,14 @@ fn utf8_str_len_subslice_as_str_and_readonly_guard() {
           let as_s: str = StrLab.buf.as_str();
           let eq_ok = if bytes_eq(StrLab.buf.as_bytes(), "world".as_bytes())
             && bytes_eq(as_s.as_bytes(), sub)
-            && greet_len(ru) == 12
-            && ru.len == 12
-            && cp0 == 1055
+            && greet_len(gr) == 12
+            && gr.len == 12
+            && cp0 == 917
             && p1 == 2
-            && cp1 == 1088
+            && cp1 == 955
             && p2 == 4
-            && ru[0] == 208
-            && ru[1] == 159
+            && gr[0] == 206
+            && gr[1] == 149
           { 1 } else { 0 };
           eq_ok * 1000 + as_s.len
         }

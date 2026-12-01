@@ -13,7 +13,7 @@
    - Executes `.ifw` capsules with a per-frame instruction fuel budget to prevent infinite-loop freezes.
    - Reads the unified 1-draw-call 2D SDF stream, 16 hardware clip rects, and native 3D mesh VBOs directly from linear memory.
 3. **1-Draw-Call 2D SDF + HiDPI Unicode Renderer (`src/gpu.rs`, `src/atlas.rs`, `src/shader.wgsl`)**
-   - Renders rounded rectangles with soft drop shadows/borders, gradients, antialiased lines, 3D raymarched orbs, and crisp HiDPI Unicode glyphs (ASCII + full Russian Cyrillic + `₪`, `€`, `✓`, `→`) in a single instanced GPU pass.
+   - Renders rounded rectangles with soft drop shadows/borders, gradients, antialiased lines, 3D raymarched orbs, and crisp HiDPI Unicode glyphs (ASCII + Unicode symbols `₪`, `€`, `✓`, `→`, CJK/Cyrillic) in a single instanced GPU pass.
    - Supports native cursor styles (`Default`, `Pointer`, `Text`, `EwResize`).
 4. **Native Vulkan/wgpu 3D Mesh + 1K Photo-PBR `Texture2DArray` (`src/mesh3d.wgsl`, `src/textures3d.rs`)**
    - Hardware 4×4 MVP, frustum clipping, `Depth32Float` Z-buffer, close-range cotangent TBN normal mapping, roughness shading, procedural sky & fog, and up to **24 dynamic point lights**.

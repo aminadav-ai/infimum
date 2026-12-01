@@ -888,7 +888,7 @@ mod tests {
             copied
         );
         assert!(
-            copied.contains("Infimum") || copied.contains("Добро") || copied.contains("пожаловать") || copied.contains("Studio"),
+            copied.contains("Infimum") || copied.contains("Welcome") || copied.contains("Studio"),
             "Unexpected copied text: {:?}",
             copied
         );
@@ -903,7 +903,7 @@ mod tests {
 
         // 1. Paste a large 30-line (>3000 char) text into composer
         let big_text: String = (1..=30)
-            .map(|i| format!("Строка номер {i}: проверка прокрутки большого текста в нативной Infimum Code для длинного промпта.\n"))
+            .map(|i| format!("Line number {i}: verifying large text scrolling inside native Infimum Code for a long multi-line prompt.\n"))
             .collect();
         assert!(big_text.chars().count() > 2500);
         rt.paste_text(&big_text);
@@ -979,12 +979,12 @@ mod tests {
         let bytes = std::fs::read(p).unwrap();
         let mut rt = CapsuleRuntime::load(&bytes, studio_test_policy(), 1280, 720).unwrap();
 
-        let table_md = "Ключевые моменты:\n\n\
-            | Под-язык | Назначение |\n\
-            |---------|------------|\n\
-            | Telos | Формальная верификация через Z3 SMT: предусловия (`req`), постусловия (`ens`) |\n\
-            | Flux | Система эффектов: `-[Mem]->`, `mem_load`/`mem_store` |\n\
-            | Strata | Прямая компиляция в Wasm (`.ifw`) |";
+        let table_md = "Key highlights:\n\n\
+            | Sub-language | Purpose |\n\
+            |--------------|---------|\n\
+            | Telos | Formal verification via Z3 SMT: preconditions (`req`), postconditions (`ens`) |\n\
+            | Flux | Effect system: `-[Mem]->`, `mem_load`/`mem_store` |\n\
+            | Strata | Direct compilation to Wasm (`.ifw`) |";
 
         // Overwrite message 0 (assistant welcome message) in msg_pool and invalidate cached height
         {
@@ -1088,7 +1088,7 @@ mod tests {
             .copy_text()
             .expect("Expected non-empty copied substring from rendered table");
         assert!(
-            copied.contains("Под-язык") || copied.contains("Назначение"),
+            copied.contains("Sub-language") || copied.contains("Purpose"),
             "Expected copied text from table header, got {:?}",
             copied
         );

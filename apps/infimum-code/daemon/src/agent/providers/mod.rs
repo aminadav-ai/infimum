@@ -60,12 +60,12 @@ pub(in crate::agent) fn render_studio_system_prompt(
     turbo_mode: bool,
 ) -> String {
     let plan = if imported_plan.trim().is_empty() {
-        "(нет)"
+        "(none)"
     } else {
         imported_plan.trim()
     };
     let task = if imported_task.trim().is_empty() {
-        "(нет)"
+        "(none)"
     } else {
         imported_task.trim()
     };
@@ -75,11 +75,11 @@ pub(in crate::agent) fn render_studio_system_prompt(
         .replace("{task}", task);
     if turbo_mode {
         rendered.push_str(
-            "\n\nРЕЖИМ TURBO: ВКЛЮЧЁН (Developer Mode активен, внешние мутации разрешены без подтверждения, увеличенный лимит шагов). Доступны сетевые операции `git_tool` (`fetch`/`pull`/`push`), GitHub CLI (`gh_cli`), Cloudflare Wrangler (`wrangler_cli`), загрузка веб-страниц (`web_fetch`) и веб-поиск через Gemini Search grounding (`web_search`).\n",
+            "\n\nTURBO MODE: ENABLED (Developer Mode active, external mutations allowed without confirmation, doubled step limit). Network `git_tool` operations (`fetch`/`pull`/`push`), GitHub CLI (`gh_cli`), Cloudflare Wrangler (`wrangler_cli`), web page fetching (`web_fetch`), and web search via Gemini Search grounding (`web_search`) are available.\n",
         );
     } else if dev_mode {
         rendered.push_str(
-            "\n\nРЕЖИМ РАЗРАБОТЧИКА (Developer Mode): ВКЛЮЧЁН. Доступны сетевые операции `git_tool` (`fetch`/`pull`/`push`), GitHub CLI (`gh_cli`), Cloudflare Wrangler (`wrangler_cli`), загрузка веб-страниц (`web_fetch`) и веб-поиск через Gemini Search grounding (`web_search`).\n",
+            "\n\nDEVELOPER MODE: ENABLED. Network `git_tool` operations (`fetch`/`pull`/`push`), GitHub CLI (`gh_cli`), Cloudflare Wrangler (`wrangler_cli`), web page fetching (`web_fetch`), and web search via Gemini Search grounding (`web_search`) are available.\n",
         );
     }
     if let Some(agents_md) = load_project_agents_md(proj_dir) {
@@ -206,7 +206,7 @@ pub(in crate::agent) fn calc_cost_milli_ils_via_infimum(
 /// and escaping `\` and `"` so API keys never touch `/tmp`, argv, or inject extra curl directives.
 pub(in crate::agent) fn format_curl_header_line(name: &str, value: &str) -> Result<String, String> {
     if value.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0')) {
-        return Err(format!("Недопустимый управляющий символ в заголовке '{name}'."));
+        return Err(format!("Invalid control character in header '{name}'."));
     }
     let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
     Ok(format!("header = \"{name}: {escaped}\"\n"))

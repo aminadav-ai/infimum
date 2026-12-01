@@ -392,7 +392,7 @@ pub(in crate::agent) fn append_play_tag_if_axw_present(
     reply: &mut String,
     active_project: Option<&str>,
 ) {
-    if reply.contains("[PLAY:") || reply.trim_start().starts_with("Ошибка") {
+    if reply.contains("[PLAY:") || reply.trim_start().starts_with("Error") {
         return;
     }
     let Some(proj_str) = active_project.filter(|s| !s.trim().is_empty()) else {

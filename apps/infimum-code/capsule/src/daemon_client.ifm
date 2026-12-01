@@ -9,6 +9,7 @@
 
 use "abi.ifm";
 use "bridge_gen.ifm";
+use "i18n.ifm";
 use "primitives.ifm";
 use "std/sys_mem.ifm";
 use "std/mem.ifm";
@@ -372,7 +373,7 @@ pub mod daemon {
         buf_push_cp(StudioMem::file_view_path_buf, 250, ch);
       }
     } else {
-      buf_append_lit(StudioMem::file_view_path_buf, 250, "Все изменения проекта");
+      buf_append_lit(StudioMem::file_view_path_buf, 250, t2("All project changes", "所有项目变更"));
     }
     StudioMem.file_view_is_diff = 1;
     let ok = fetch_file_window(0, 250);

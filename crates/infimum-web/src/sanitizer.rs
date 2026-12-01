@@ -107,7 +107,7 @@ mod tests {
             <body>
               <h1>Infimum Clean Reader</h1>
               <!-- hidden comment -->
-              <p onclick="steal()">Zero JS &amp; 100% safe &mdash; Привет!</p>
+              <p onclick="steal()">Zero JS &amp; 100% safe &mdash; Hello!</p>
               <iframe src="https://ads.evil/track"></iframe>
               <ul><li>Item One</li><li>Item Two</li></ul>
             </body></html>
@@ -120,7 +120,7 @@ mod tests {
         assert!(!doc.clean_text.contains("ads.evil"));
         assert!(!doc.clean_text.contains("hidden comment"));
         assert!(doc.clean_text.contains("# Infimum Clean Reader"));
-        assert!(doc.clean_text.contains("Zero JS & 100% safe — Привет!"));
+        assert!(doc.clean_text.contains("Zero JS & 100% safe — Hello!"));
         assert!(doc.clean_text.contains("• Item One"));
         assert!(doc.clean_text.contains("• Item Two"));
     }

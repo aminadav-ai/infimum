@@ -199,12 +199,12 @@ pub fn save_allowed_workspaces(list: &[PathBuf]) -> Result<(), String> {
 
 pub fn add_allowed_workspace(policy: &CapabilityPolicy, dir: &Path) -> Result<bool, String> {
     if !dir.is_dir() {
-        return Err("Выбранный путь не является папкой".to_string());
+        return Err("Selected path is not a directory".to_string());
     }
     let canon = fs::canonicalize(dir).map_err(|e| e.to_string())?;
     if is_forbidden_workspace_root(&canon) {
         return Err(format!(
-            "Нельзя добавить системную или домашнюю корневую папку ({})",
+            "Cannot add a system or home root directory ({})",
             canon.display()
         ));
     }

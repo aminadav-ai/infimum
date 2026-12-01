@@ -347,7 +347,7 @@ pub fn render_file_viewer(main_x: i64, main_w: i64, h: i64, top_h: i64, key_spec
     px += lw_hl + 8;
   }
   let lcnt_w = ui_int(px + 12, (top_h - sm_sz) / 2, StudioMem.file_view_lines, sm_sz, 0, col_muted(th), ClipId::Root);
-  ui_text(px + 12 + lcnt_w, (top_h - sm_sz) / 2, t3(" lines", " строк", " 行"), sm_sz, 0, col_muted(th), ClipId::Root);
+  ui_text(px + 12 + lcnt_w, (top_h - sm_sz) / 2, t2(" lines", " 行"), sm_sz, 0, col_muted(th), ClipId::Root);
 
   // Copy (two sheets / green check on copied) & Close (X) icon buttons
   let copy_bg = if copy_hov { col_surf2(th) } else { col_bg(th) };

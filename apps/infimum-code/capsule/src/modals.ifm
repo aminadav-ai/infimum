@@ -29,7 +29,6 @@ pub enum SetAct {
   ConfirmMutations = 335,
   TurboMode = 336,
   LangEn = 340,
-  LangRu = 341,
   LangZh = 342,
 }
 
@@ -64,44 +63,44 @@ fn draw_settings_scale_val(rx: i64, ry: i64, _rw: i64, rh: i64, clip_id: i64) -[
 
 fn draw_settings_row_theme_lbl(rx: i64, ry: i64, _rw: i64, _rh: i64, clip_id: i64) -[Mem]-> unit {
   let th = StudioMem.theme;
-  ui_text(rx + 2, ry + 2, t3("Appearance", "Тема оформления", "外观主题"), 15, 1, col_text(th), clip_id);
-  ui_text(rx + 2, ry + 20, t3("Dark or light palette", "Тёмная или светлая палитра", "深色或浅色配色"), 13, 0, col_muted(th), clip_id);
+  ui_text(rx + 2, ry + 2, t2("Appearance", "外观主题"), 15, 1, col_text(th), clip_id);
+  ui_text(rx + 2, ry + 20, t2("Dark or light palette", "深色或浅色配色"), 13, 0, col_muted(th), clip_id);
 }
 
 fn draw_settings_row_lang_lbl(rx: i64, ry: i64, _rw: i64, _rh: i64, clip_id: i64) -[Mem]-> unit {
   let th = StudioMem.theme;
-  ui_text(rx + 2, ry + 2, t3("Interface language", "Язык интерфейса", "界面语言"), 15, 1, col_text(th), clip_id);
-  ui_text(rx + 2, ry + 20, t3("English, Russian, or Chinese", "Английский, русский или китайский", "英语、俄语或中文"), 13, 0, col_muted(th), clip_id);
+  ui_text(rx + 2, ry + 2, t2("Interface language", "界面语言"), 15, 1, col_text(th), clip_id);
+  ui_text(rx + 2, ry + 20, t2("English or Chinese", "英语或中文"), 13, 0, col_muted(th), clip_id);
 }
 
 fn draw_settings_row_scale_lbl(rx: i64, ry: i64, _rw: i64, _rh: i64, clip_id: i64) -[Mem]-> unit {
   let th = StudioMem.theme;
-  ui_text(rx + 2, ry + 2, t3("Font scale", "Масштаб всех шрифтов", "字体缩放"), 15, 1, col_text(th), clip_id);
-  ui_text(rx + 2, ry + 20, t3("Proportional (80% - 200%)", "Пропорционально (80% - 200%)", "按比例缩放（80% - 200%）"), 13, 0, col_muted(th), clip_id);
+  ui_text(rx + 2, ry + 2, t2("Font scale", "字体缩放"), 15, 1, col_text(th), clip_id);
+  ui_text(rx + 2, ry + 20, t2("Proportional (80% - 200%)", "按比例缩放（80% - 200%）"), 13, 0, col_muted(th), clip_id);
 }
 
 fn draw_settings_row_storage_lbl(rx: i64, ry: i64, _rw: i64, _rh: i64, clip_id: i64) -[Mem]-> unit {
   let th = StudioMem.theme;
-  ui_text(rx + 2, ry + 2, t3("Storage (IndexedDB)", "Хранилище (IndexedDB)", "本地存储（IndexedDB）"), 15, 1, col_text(th), clip_id);
-  ui_text(rx + 2, ry + 20, t3("Export/import JSON & Markdown", "Экспорт/импорт JSON и Markdown", "导入/导出 JSON 与 Markdown"), 13, 0, col_muted(th), clip_id);
+  ui_text(rx + 2, ry + 2, t2("Storage (IndexedDB)", "本地存储（IndexedDB）"), 15, 1, col_text(th), clip_id);
+  ui_text(rx + 2, ry + 20, t2("Export/import JSON & Markdown", "导入/导出 JSON 与 Markdown"), 13, 0, col_muted(th), clip_id);
 }
 
 fn draw_settings_row_dev_lbl(rx: i64, ry: i64, _rw: i64, _rh: i64, clip_id: i64) -[Mem]-> unit {
   let th = StudioMem.theme;
-  ui_text(rx + 2, ry + 2, t3("Developer mode (Dev)", "Режим разработчика (Dev)", "开发者模式（Dev）"), 15, 1, col_text(th), clip_id);
-  ui_text(rx + 2, ry + 20, t3("Access to gh, wrangler, git push, web_fetch & web_search", "Доступ к gh, wrangler, git push, web_fetch и web_search", "允许使用 gh、wrangler、git push、网络搜索"), 13, 0, col_muted(th), clip_id);
+  ui_text(rx + 2, ry + 2, t2("Developer mode (Dev)", "开发者模式（Dev）"), 15, 1, col_text(th), clip_id);
+  ui_text(rx + 2, ry + 20, t2("Access to gh, wrangler, git push, web_fetch & web_search", "允许使用 gh、wrangler、git push、网络搜索"), 13, 0, col_muted(th), clip_id);
 }
 
 fn draw_settings_row_confirm_lbl(rx: i64, ry: i64, _rw: i64, _rh: i64, clip_id: i64) -[Mem]-> unit {
   let th = StudioMem.theme;
-  ui_text(rx + 2, ry + 2, t3("Confirm push / deploy", "Подтверждать push / deploy", "推送/部署前确认"), 15, 1, col_text(th), clip_id);
-  ui_text(rx + 2, ry + 20, t3("Ask Approve/Deny before external mutations", "Запрашивать Approve/Deny перед внешними мутациями", "执行外部变更前弹出允许/拒绝确认"), 13, 0, col_muted(th), clip_id);
+  ui_text(rx + 2, ry + 2, t2("Confirm push / deploy", "推送/部署前确认"), 15, 1, col_text(th), clip_id);
+  ui_text(rx + 2, ry + 20, t2("Ask Approve/Deny before external mutations", "执行外部变更前弹出允许/拒绝确认"), 13, 0, col_muted(th), clip_id);
 }
 
 fn draw_settings_row_turbo_lbl(rx: i64, ry: i64, _rw: i64, _rh: i64, clip_id: i64) -[Mem]-> unit {
   let th = StudioMem.theme;
-  ui_text(rx + 2, ry + 2, t3("Turbo mode (all allowed)", "Режим Turbo (всё разрешено)", "极速模式 Turbo（全部放行）"), 15, 1, pack_rgba(245, 158, 11, 255), clip_id);
-  ui_text(rx + 2, ry + 20, t3("Enables Dev, skips confirmations, doubles step limit", "Включает Dev, снимает подтверждения и удваивает лимит шагов", "开启 Dev、跳过确认并加倍步数上限"), 13, 0, col_muted(th), clip_id);
+  ui_text(rx + 2, ry + 2, t2("Turbo mode (all allowed)", "极速模式 Turbo（全部放行）"), 15, 1, pack_rgba(245, 158, 11, 255), clip_id);
+  ui_text(rx + 2, ry + 20, t2("Enables Dev, skips confirmations, doubles step limit", "开启 Dev、跳过确认并加倍步数上限"), 13, 0, col_muted(th), clip_id);
 }
 
 fn draw_settings_api_keys_header(rx: i64, ry: i64, rw: i64, _rh: i64, clip_id: i64) -[Mem]-> unit {
@@ -118,9 +117,9 @@ fn draw_settings_api_keys_header(rx: i64, ry: i64, rw: i64, _rh: i64, clip_id: i
     rx + 2,
     ry,
     if StudioMem.online_mode == 1 {
-      t3("Provider API keys (browser localStorage)", "API-ключи провайдеров (localStorage браузера)", "模型提供商 API 密钥（浏览器本地存储）")
+      t2("Provider API keys (browser localStorage)", "模型提供商 API 密钥（浏览器本地存储）")
     } else {
-      t3("Provider API keys (~/.env, mode 0600)", "API-ключи провайдеров (~/.env, права 0600)", "模型提供商 API 密钥（~/.env，0600 权限）")
+      t2("Provider API keys (~/.env, mode 0600)", "模型提供商 API 密钥（~/.env，0600 权限）")
     },
     s_l,
     1,
@@ -184,9 +183,9 @@ fn draw_settings_api_keys_status(rx: i64, ry: i64, rw: i64, _rh: i64, clip_id: i
   } else {
     let cur_has = ((StudioMem.keys_status_mask >> sel_p) & 1) == 1;
     if cur_has {
-      ui_text(rx + 2, ry + 2, t3("✓ Key saved. Click Test to verify.", "✓ Ключ сохранён. Нажмите «Проверить» для живого теста.", "✓ 密钥已保存。点击「测试」验证连通性。"), s_s, 0, col_emerald(), clip_id);
+      ui_text(rx + 2, ry + 2, t2("✓ Key saved. Click Test to verify.", "✓ 密钥已保存。点击「测试」验证连通性。"), s_s, 0, col_emerald(), clip_id);
     } else {
-      ui_text(rx + 2, ry + 2, t3("Key not set — paste and click Save.", "Ключ не задан — вставьте и нажмите «Сохранить».", "未设置密钥——粘贴后点击「保存」。"), s_s, 0, col_muted(th), clip_id);
+      ui_text(rx + 2, ry + 2, t2("Key not set — paste and click Save.", "未设置密钥——粘贴后点击「保存」。"), s_s, 0, col_muted(th), clip_id);
     }
   }
 }
@@ -268,11 +267,8 @@ forma SettingsModal(
             Button(id: 340, grow: 1, h: s_bh, radius: 7, bg: if lang_id == 0 { col_acc } else { bg_surf2 }, hover_bg: if lang_id == 0 { col_acc } else { col_brd }, border: 1, border_col: if lang_id == 0 { col_acc } else { col_brd }, align: center, on_click: SetAct::LangEn) {
               Text("EN", size: s_s, style: 1, color: if lang_id == 0 { pack_rgba(255, 255, 255, 255) } else { col_txt }, align: center, shrink: 1)
             }
-            Button(id: 341, grow: 1, h: s_bh, radius: 7, bg: if lang_id == 1 { col_acc } else { bg_surf2 }, hover_bg: if lang_id == 1 { col_acc } else { col_brd }, border: 1, border_col: if lang_id == 1 { col_acc } else { col_brd }, align: center, on_click: SetAct::LangRu) {
-              Text("Рус", size: s_s, style: 1, color: if lang_id == 1 { pack_rgba(255, 255, 255, 255) } else { col_txt }, align: center, shrink: 1)
-            }
-            Button(id: 342, grow: 1, h: s_bh, radius: 7, bg: if lang_id == 2 { col_acc } else { bg_surf2 }, hover_bg: if lang_id == 2 { col_acc } else { col_brd }, border: 1, border_col: if lang_id == 2 { col_acc } else { col_brd }, align: center, on_click: SetAct::LangZh) {
-              Text("中文", size: s_s, style: 1, color: if lang_id == 2 { pack_rgba(255, 255, 255, 255) } else { col_txt }, align: center, shrink: 1)
+            Button(id: 342, grow: 1, h: s_bh, radius: 7, bg: if lang_id == 1 { col_acc } else { bg_surf2 }, hover_bg: if lang_id == 1 { col_acc } else { col_brd }, border: 1, border_col: if lang_id == 1 { col_acc } else { col_brd }, align: center, on_click: SetAct::LangZh) {
+              Text("中文", size: s_s, style: 1, color: if lang_id == 1 { pack_rgba(255, 255, 255, 255) } else { col_txt }, align: center, shrink: 1)
             }
           }
         }
@@ -363,7 +359,7 @@ forma SettingsModal(
 }
 
 fn apply_language_change(new_lang: i64) -[Mem, Net]-> unit {
-  let next_lang = clamp_i64(new_lang, 0, 2);
+  let next_lang = clamp_i64(new_lang, 0, 1);
   StudioMem.lang_id = next_lang;
   save_settings();
   // Immediately translate initial welcome message and default header when chat has not started yet.
@@ -410,9 +406,9 @@ pub fn render_settings_modal(w: i64, h: i64) -[Mem, Net]-> unit {
     let tbtn_w = 136;
     let seg_w = 216;
     let rst_w = 96;
-    let theme_lbl = if th == 0 { t3("Dark", "Тёмная", "深色") } else { t3("Light", "Светлая", "浅色") };
-    let on_lbl = t3("On", "Вкл", "开");
-    let off_lbl = t3("Off", "Выкл", "关");
+    let theme_lbl = if th == 0 { t2("Dark", "深色") } else { t2("Light", "浅色") };
+    let on_lbl = t2("On", "开");
+    let off_lbl = t2("Off", "关");
     let dev_lbl = if is_dev_mode { on_lbl } else { off_lbl };
     let dev_col = if is_dev_mode { col_emerald() } else { col_muted(th) };
     let confirm_lbl = if is_confirm_mut { on_lbl } else { off_lbl };
@@ -423,17 +419,17 @@ pub fn render_settings_modal(w: i64, h: i64) -[Mem, Net]-> unit {
     let sel_p = clamp_i64(StudioMem.keys_sel_prov, 0, 6);
     let cur_has = ((StudioMem.keys_status_mask >> sel_p) & 1) == 1;
     let key_ph = if cur_has {
-      t3("Key saved (paste new Ctrl+V)", "Ключ задан (вставьте новый Ctrl+V)", "已保存（粘贴新密钥 Ctrl+V）")
+      t2("Key saved (paste new Ctrl+V)", "已保存（粘贴新密钥 Ctrl+V）")
     } else {
-      t3("Paste API key (Ctrl+V)...", "Вставьте API-ключ (Ctrl+V)...", "粘贴 API 密钥（Ctrl+V）...")
+      t2("Paste API key (Ctrl+V)...", "粘贴 API 密钥（Ctrl+V）...")
     };
     let lang_id = cur_lang();
-    let title_lbl = t3("Infimum Code Settings", "Настройки Infimum Code", "Infimum Code 设置");
-    let save_lbl = t3("Save", "Сохранить", "保存");
-    let test_lbl = t3("Test", "Проверить", "测试");
-    let exp_lbl = t3("Export", "Экспорт", "导出");
-    let imp_lbl = t3("Import", "Импорт", "导入");
-    let cmp_lbl = t3("Compact", "Сжать", "压缩");
+    let title_lbl = t2("Infimum Code Settings", "Infimum Code 设置");
+    let save_lbl = t2("Save", "保存");
+    let test_lbl = t2("Test", "测试");
+    let exp_lbl = t2("Export", "导出");
+    let imp_lbl = t2("Import", "导入");
+    let cmp_lbl = t2("Compact", "压缩");
 
     forma_set_pointer(StudioMem.frame_mx, StudioMem.frame_my, StudioMem.frame_m_clicked, 0);
 
@@ -512,8 +508,7 @@ pub fn render_settings_modal(w: i64, h: i64) -[Mem, Net]-> unit {
         save_settings();
       },
       SetAct::LangEn => { apply_language_change(0); },
-      SetAct::LangRu => { apply_language_change(1); },
-      SetAct::LangZh => { apply_language_change(2); },
+      SetAct::LangZh => { apply_language_change(1); },
       _ => {},
     }
 
@@ -577,24 +572,24 @@ pub fn render_confirm_delete_modal(w: i64, h: i64) -[Mem, Net]-> unit {
     let mx0 = (safe_w - mw) / 2;
     let my0 = (safe_h - mh) / 2;
     let title = if kind == 1 {
-      t3("Remove project folder?", "Убрать папку проекта?", "移除项目文件夹？")
+      t2("Remove project folder?", "移除项目文件夹？")
     } else if kind == 3 {
-      t3("AI task in progress", "ИИ сейчас выполняет задачу", "AI 正在执行任务")
+      t2("AI task in progress", "AI 正在执行任务")
     } else {
-      t3("Delete conversation?", "Удалить диалог?", "删除对话？")
+      t2("Delete conversation?", "删除对话？")
     };
     let desc = if kind == 1 {
-      t3("The folder and its chats will be removed (files on disk stay intact).", "Папка и её диалоги будут удалены (файлы на диске сохранятся).", "将移除工作区及其对话记录（磁盘上的文件不受影响）。")
+      t2("The folder and its chats will be removed (files on disk stay intact).", "将移除工作区及其对话记录（磁盘上的文件不受影响）。")
     } else if kind == 3 {
-      t3("Stop the running AI agent and close Infimum Code?", "Прервать работу ИИ-агента и закрыть Infimum Code?", "是否中止当前 AI 任务并关闭 Infimum Code？")
+      t2("Stop the running AI agent and close Infimum Code?", "是否中止当前 AI 任务并关闭 Infimum Code？")
     } else {
-      t3("This conversation will be permanently deleted.", "Этот диалог будет удалён без возможности восстановления.", "此对话将被永久删除且无法恢复。")
+      t2("This conversation will be permanently deleted.", "此对话将被永久删除且无法恢复。")
     };
-    let cancel_lbl = t3("Cancel", "Отмена", "取消");
+    let cancel_lbl = t2("Cancel", "取消");
     let del_lbl = if kind == 3 {
-      t3("Close", "Закрыть", "关闭")
+      t2("Close", "关闭")
     } else {
-      t3("Delete", "Удалить", "删除")
+      t2("Delete", "删除")
     };
 
     let confirm_clk = if StudioMem.frame_confirm_just_opened == 0 { StudioMem.frame_m_clicked } else { 0 };
@@ -805,10 +800,10 @@ pub fn render_context_menu(w: i64, h: i64, key_special: i64) -[Mem]-> unit {
 
     let act = ContextMenuOverlay(
       cm_x, cm_y, col_surf(th), col_surf2(th), col_border(th), col_text(th),
-      t3("Copy", "Копировать", "复制"),
-      t3("Cut", "Вырезать", "剪切"),
-      t3("Paste", "Вставить", "粘贴"),
-      t3("Select all", "Выделить всё", "全选")
+      t2("Copy", "复制"),
+      t2("Cut", "剪切"),
+      t2("Paste", "粘贴"),
+      t2("Select all", "全选")
     );
     if forma_hovered() {
       gfx_set_cursor(CursorKind::Pointer);
@@ -887,7 +882,7 @@ fn draw_approval_body(rx: i64, ry: i64, rw: i64, rh: i64, clip_id: i64) -[Mem]->
   if tlen > 0 {
     draw_buf_wrapped(StudioMem::approval_title_buf, 250, rx, ry + 2, rw, title_sz, 1, warn_col, 1, clip_id);
   } else {
-    ui_text(rx, ry + 2, t3("Confirm external action", "Подтвердить внешнюю операцию", "确认外部操作"), title_sz, 1, warn_col, clip_id);
+    ui_text(rx, ry + 2, t2("Confirm external action", "确认外部操作"), title_sz, 1, warn_col, clip_id);
   }
 
   let box_y = ry + title_sz + 14;
@@ -901,7 +896,7 @@ fn draw_approval_body(rx: i64, ry: i64, rw: i64, rh: i64, clip_id: i64) -[Mem]->
   if rlen > 0 {
     draw_buf_wrapped(StudioMem::approval_risk_buf, 250, rx, risk_y, rw, body_sz, 0, col_muted(th), 1, clip_id);
   } else {
-    ui_text(rx, risk_y, t3("Command modifies remote state (Esc = Deny)", "Команда меняет удалённое состояние (Esc = Отклонить)", "此命令会修改远程状态（Esc = 拒绝）"), body_sz, 0, col_muted(th), clip_id);
+    ui_text(rx, risk_y, t2("Command modifies remote state (Esc = Deny)", "此命令会修改远程状态（Esc = 拒绝）"), body_sz, 0, col_muted(th), clip_id);
   }
 }
 
@@ -954,9 +949,9 @@ pub fn render_approval_modal(w: i64, h: i64) -[Mem, Net]-> unit {
       pack_rgba(0, 0, 0, 165), col_surf(th), col_surf2(th), col_border(th), col_text(th),
       col_emerald(), pack_rgba(16, 185, 129, 255), col_warn, col_warn_hov,
       btn_sz,
-      t3("Deny", "Отклонить", "拒绝"),
-      t3("Allow once", "Разрешить 1 раз", "允许一次"),
-      t3("Always allow", "Разрешить всегда", "始终允许")
+      t2("Deny", "拒绝"),
+      t2("Allow once", "允许一次"),
+      t2("Always allow", "始终允许")
     );
     if forma_hovered() {
       gfx_set_cursor(CursorKind::Pointer);

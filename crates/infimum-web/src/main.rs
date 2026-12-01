@@ -612,16 +612,16 @@ impl ApplicationHandler for InfimumWebApp {
                 if key_bit == 0 {
                     if let Key::Character(ref s) = event.logical_key {
                         key_bit = match s.as_str() {
-                            "w" | "W" | "ц" | "Ц" => 1,
-                            "a" | "A" | "ф" | "Ф" => 2,
-                            "s" | "S" | "ы" | "Ы" => 4,
-                            "d" | "D" | "в" | "В" => 8,
-                            "q" | "Q" | "й" | "Й" => 256,
-                            "e" | "E" | "у" | "У" => 512,
-                            "r" | "R" | "к" | "К" => 4096,
-                            "z" | "Z" | "я" | "Я" => 8192,
-                            "y" | "Y" | "н" | "Н" => 16384,
-                            "f" | "F" | "а" | "А" => 32768,
+                            "w" | "W" => 1,
+                            "a" | "A" => 2,
+                            "s" | "S" => 4,
+                            "d" | "D" => 8,
+                            "q" | "Q" => 256,
+                            "e" | "E" => 512,
+                            "r" | "R" => 4096,
+                            "z" | "Z" => 8192,
+                            "y" | "Y" => 16384,
+                            "f" | "F" => 32768,
                             "1" => 262144,
                             "2" => 524288,
                             "3" => 1048576,
@@ -689,14 +689,14 @@ impl ApplicationHandler for InfimumWebApp {
                         _ => None,
                     };
                     let l = logical_lower.as_deref().unwrap_or("");
-                    if phys == PhysicalKey::Code(KeyCode::KeyA) || l == "a" || l == "ф" {
+                    if phys == PhysicalKey::Code(KeyCode::KeyA) || l == "a" {
                         self.key_queue.push_back((0, KeySpecial::CtrlA as i32));
-                    } else if phys == PhysicalKey::Code(KeyCode::KeyC) || l == "c" || l == "с" {
+                    } else if phys == PhysicalKey::Code(KeyCode::KeyC) || l == "c" {
                         self.key_queue.push_back((0, KeySpecial::CtrlC as i32));
                         if let Some(sel) = self.runtime.copy_text() {
                             let _ = self.clipboard.write_text(&sel);
                         }
-                    } else if phys == PhysicalKey::Code(KeyCode::KeyV) || l == "v" || l == "м" {
+                    } else if phys == PhysicalKey::Code(KeyCode::KeyV) || l == "v" {
                         self.key_queue.push_back((0, KeySpecial::CtrlV as i32));
                         let now = self.now_ms();
                         self.runtime.set_host_time_ms(now);
@@ -705,12 +705,12 @@ impl ApplicationHandler for InfimumWebApp {
                         } else if let Some(txt) = self.clipboard.read_text() {
                             self.runtime.paste_text(&txt);
                         }
-                    } else if phys == PhysicalKey::Code(KeyCode::KeyX) || l == "x" || l == "ч" {
+                    } else if phys == PhysicalKey::Code(KeyCode::KeyX) || l == "x" {
                         if let Some(sel) = self.runtime.copy_text() {
                             let _ = self.clipboard.write_text(&sel);
                         }
                         self.key_queue.push_back((0, KeySpecial::CtrlX as i32));
-                    } else if phys == PhysicalKey::Code(KeyCode::KeyZ) || l == "z" || l == "я" {
+                    } else if phys == PhysicalKey::Code(KeyCode::KeyZ) || l == "z" {
                         self.key_queue.push_back((
                             0,
                             if shift {
@@ -719,7 +719,7 @@ impl ApplicationHandler for InfimumWebApp {
                                 KeySpecial::CtrlZ as i32
                             },
                         ));
-                    } else if phys == PhysicalKey::Code(KeyCode::KeyY) || l == "y" || l == "н" {
+                    } else if phys == PhysicalKey::Code(KeyCode::KeyY) || l == "y" {
                         self.key_queue.push_back((0, KeySpecial::CtrlY as i32));
                     } else if matches!(event.logical_key, Key::Named(NamedKey::ArrowLeft))
                         || phys == PhysicalKey::Code(KeyCode::ArrowLeft)

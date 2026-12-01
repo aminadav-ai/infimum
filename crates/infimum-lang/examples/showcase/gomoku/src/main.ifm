@@ -14,15 +14,15 @@ mod board_rules {
 
 layout GameState {
   tick: word,
-  turn: word inv 1..=2,          // 1 = Чёрные, 2 = Белые
-  state: word inv 1..=2,         // 1 = игра, 2 = финал
-  winner: word inv 0..=3,        // 0 = нет, 1 = Чёрные, 2 = Белые, 3 = Ничья
+  turn: word inv 1..=2,          // 1 = Black, 2 = White
+  state: word inv 1..=2,         // 1 = playing, 2 = finished
+  winner: word inv 0..=3,        // 0 = none, 1 = Black, 2 = White, 3 = Draw
   ai_timer: word,
-  hover: word,                   // -1 или 0..323
-  last_move: word,               // -1 или 0..323
-  mode: word inv 0..=1,          // 0 = Против ИИ, 1 = На двоих
-  difficulty: word inv 0..=2,    // 0 = Лёгкий, 1 = Средний, 2 = Сложный
-  sound_on: word inv 0..=1,      // 1 = вкл, 0 = выкл
+  hover: word,                   // -1 or 0..323
+  last_move: word,               // -1 or 0..323
+  mode: word inv 0..=1,          // 0 = vs AI, 1 = 2 Players
+  difficulty: word inv 0..=2,    // 0 = Easy, 1 = Medium, 2 = Hard
+  sound_on: word inv 0..=1,      // 1 = on, 0 = off
   wins_black: word,
   wins_white: word,
   draws: word,
@@ -34,7 +34,7 @@ layout GameState {
   anim: words[324],
 }
 
-// ---------- Вспомогательные функции доски ----------
+// ---------- Board helpers ----------
 
 fn cell_at(r: i64, c: i64) -[Mem]-> i64 {
   if r >= 0 && r < board_rules::N && c >= 0 && c < board_rules::N {
@@ -161,7 +161,7 @@ fn undo_one() -[Mem]-> i64 {
   }
 }
 
-// ---------- Умный ИИ Гомоку в изолированном модуле `mod ai` ----------
+// ---------- Smart Gomoku AI in an isolated `mod ai` ----------
 
 mod ai {
   fn has_neighbor(r: i64, c: i64) -[Mem]-> i64 {
@@ -179,8 +179,8 @@ mod ai {
     found
   }
 
-  // Возвращает кортеж (score, threat_kind)
-  // threat_kind: 0=обычн, 1=живая 2, 2=живая 3, 3=закрытая/разрывная 4, 4=живая 4, 5=пятёрка
+  // Returns tuple (score, threat_kind)
+  // threat_kind: 0=normal, 1=open 2, 2=open 3, 3=closed/split 4, 4=open 4, 5=five
   fn eval_axis(r: i64, c: i64, dr: i64, dc: i64, p: i64, use_jumps: i64) -[Mem]-> (i64, i64) {
     let mut c1 = 0;
     for k in 1..=5 {
@@ -279,7 +279,7 @@ mod ai {
       }
     }
 
-    // Разрывные паттерны (X_XXX, XX_XX, _X_XX_)
+    // Split patterns (X_XXX, XX_XX, _X_XX_)
     if use_jumps == 1 && kind < 4 {
       let j4_1 = if j1 > 0 && len + j1 >= 4 { 1 } else { 0 };
       let j4_2 = if j2 > 0 && len + j2 >= 4 { 1 } else { 0 };
@@ -416,7 +416,7 @@ mod ai {
   }
 }
 
-// ---------- UI-компоненты в деревянном стиле ----------
+// ---------- Wood-styled UI components ----------
 
 fn wood_btn(
   x: i64, y: i64, w: i64, h: i64, label: str, sz: i64,
@@ -463,7 +463,7 @@ fn wood_btn(
   if hov == 1 && m_clicked != 0 { 1 } else { 0 }
 }
 
-// ---------- Жизненный цикл ----------
+// ---------- Lifecycle ----------
 
 export fn init_app() -[Mem]-> i64 {
   GameState.tick = 0;
@@ -489,14 +489,14 @@ export fn step_ui(
   GameState.tick += 1;
   gfx_begin_frame(w, h);
 
-  // Обновление анимаций постановки шариков
+  // Update stone placement animations
   for ai in 0..324 {
     if GameState.anim[ai] > 0 {
       GameState.anim[ai] -= 1;
     }
   }
 
-  // Адаптивная геометрия: доска слева, панель управления справа
+  // Adaptive layout: board on the left, control panel on the right
   let panel_w = clamp_i64(w / 4, 198, 256);
   let gap = 18;
   let pad_x = 18;
@@ -526,7 +526,7 @@ export fn step_ui(
   let panel_h = 436;
   let py = max_i64(pad_y, (h - panel_h) / 2);
 
-  // Палитра
+  // Palette
   let bg_top = pack_rgba(244, 234, 216, 255);
   let bg_bot = pack_rgba(214, 190, 154, 255);
   let walnut = pack_rgba(92, 60, 36, 255);
@@ -542,10 +542,10 @@ export fn step_ui(
   let white_stone = pack_rgba(246, 244, 238, 255);
   let white_rim = pack_rgba(255, 255, 255, 255);
 
-  // Фон
+  // Background
   ui_grad_rect(0, 0, w, h, 0, 0, 0, bg_top, bg_bot, 0);
 
-  // Определение клетки под мышью (клик по всей площади клетки!)
+  // Determine cell under mouse cursor (click anywhere inside the cell!)
   let human_turn = if GameState.state == 1 && (GameState.mode == 1 || GameState.turn == 1) { 1 } else { 0 };
   let mut hover = -1;
   if human_turn == 1 && point_in_rect(mx, my, bx, by, board_s, board_s) {
@@ -559,12 +559,12 @@ export fn step_ui(
   }
   GameState.hover = hover;
 
-  // Ход человека (в режиме ИИ — только чёрные; на двоих — оба игрока)
+  // Human turn (in AI mode: Black only; in 2-player mode: both players)
   if human_turn == 1 && m_clicked != 0 && hover >= 0 {
     place_stone(hover, GameState.turn);
   }
 
-  // Ход компьютера
+  // AI turn
   if GameState.state == 1 && GameState.mode == 0 && GameState.turn == 2 {
     GameState.ai_timer += 1;
     if GameState.ai_timer >= 14 {
@@ -576,12 +576,12 @@ export fn step_ui(
     }
   }
 
-  // ---------- Отрисовка деревянной доски в стиле Го/Рэндзю ----------
+  // ---------- Render wooden Go/Renju-style board ----------
   ui_rect(frame_x, frame_y, frame_w, frame_h, 12, 2, 12, walnut, walnut_dk, 0);
   ui_grad_rect(bx, by, board_s, board_s, 5, 2, 0, kaya_top, kaya_bot, 0);
   ui_rect(bx, by, board_s, board_s, 5, 1, 0, pack_rgba(0, 0, 0, 0), walnut_dk, 0);
 
-  // Координаты A-R сверху и 1-18 слева
+  // Coordinates A-R on top and 1-18 on the left
   let coord_sz = clamp_i64(cell / 2, 10, 13);
   for g in 0..18 {
     let cx = bx + g * cell + cell / 2;
@@ -592,7 +592,7 @@ export fn step_ui(
     ui_int_centered(frame_x + frame_pad + coord_l / 2 - 1, cy - coord_sz / 2, g + 1, coord_sz, 1, coord_col, 0);
   }
 
-  // Сетка 18x18 (линии через центры пересечений)
+  // 18x18 grid (lines through intersection centers)
   let gx0 = bx + cell / 2;
   let gy0 = by + cell / 2;
   let gx1 = bx + 17 * cell + cell / 2;
@@ -605,7 +605,7 @@ export fn step_ui(
     ui_line(gx0, ly, gx1, ly, th, grid_col, 0);
   }
 
-  // Звёздные точки-ориентиры (хоси)
+  // Star points (hoshi)
   for sr in 0..18 {
     for sc in 0..18 {
       if board_rules::is_star_point(sr, sc) == 1 {
@@ -616,7 +616,7 @@ export fn step_ui(
     }
   }
 
-  // Линия, соединяющая выигрышную пятёрку (под шариками для мягкого свечения)
+  // Line connecting the winning five (underneath stones for soft glow)
   let wcells = GameState.win_cells.as_slice();
   if GameState.state == 2 && wcells.len == 5 {
     let w0 = clamp_i64(wcells[0], 0, 323);
@@ -629,7 +629,7 @@ export fn step_ui(
     ui_line(wx0, wy0, wx4, wy4, 3, pack_rgba(255, 232, 110, 240), 0);
   }
 
-  // Отрисовка шариков, превью, подсветки последнего хода и победы
+  // Render stones, hover preview, last-move marker, and winning highlights
   let pulse = sin_1024(GameState.tick * 96);
   for i in 0..324 {
     let r = i / 18;
@@ -642,14 +642,14 @@ export fn step_ui(
       let an = GameState.anim[i];
       let r_draw = if an > 0 { ball_r + (an + 2) / 4 } else { ball_r };
 
-      // Волна-блик при постановке
+      // Ripple ring on placement
       if an > 0 {
         let ring_r = ball_r + (11 - an) * 2;
         let alpha = clamp_i64(an * 20, 0, 200);
         ui_circle(cx, cy, ring_r, max_i64(1, ring_r - 2), pack_rgba(255, 238, 180, alpha), 0);
       }
 
-      // Свечение под выигрышными шариками
+      // Glow under winning stones
       let win_hit = GameState.state == 2 && slice_find(GameState.win_cells.as_slice(), i) >= 0;
       if win_hit {
         let glow_r = ball_r + 8 + (pulse * 2) / 1024;
@@ -662,11 +662,11 @@ export fn step_ui(
         ui_sphere_3d(cx, cy, r_draw, 2, 2, 5, white_stone, white_rim, 0);
       }
 
-      // Ободок победы
+      // Winning rim
       if win_hit {
         ui_circle(cx, cy, ball_r + 3, ball_r, pack_rgba(255, 215, 55, 245), 0);
       } else if i == GameState.last_move {
-        // Метка последнего хода
+        // Last move indicator
         let dot_r = clamp_i64(ball_r / 3, 2, 5);
         let mark_col = if val == 1 {
           pack_rgba(248, 196, 78, 240)
@@ -677,7 +677,7 @@ export fn step_ui(
         ui_circle(cx, cy, ball_r + 2, ball_r, mark_col, 0);
       }
     } else if GameState.hover == i {
-      // Полупрозрачный шарик-превью под курсором
+      // Translucent preview stone under cursor
       let ghost_fill = if GameState.turn == 1 {
         pack_rgba(28, 30, 38, 115)
       } else {
@@ -693,7 +693,7 @@ export fn step_ui(
     }
   }
 
-  // ---------- Боковая панель управления ----------
+  // ---------- Side Control Panel ----------
   let card_bg = pack_rgba(248, 240, 226, 242);
   let card_brd = pack_rgba(186, 156, 118, 255);
   let inner_bg = pack_rgba(238, 224, 200, 255);
@@ -705,13 +705,13 @@ export fn step_ui(
   let iw = panel_w - 24;
   let mut cy_ui = py + 14;
 
-  // Заголовок
-  ui_text(ix, cy_ui, "Пять в ряд", 20, 1, ink, 0);
+  // Title
+  ui_text(ix, cy_ui, "Five in a Row", 20, 1, ink, 0);
   cy_ui += 24;
-  ui_text(ix, cy_ui, "Гомоку 18x18 • собери 5", 12, 0, muted, 0);
+  ui_text(ix, cy_ui, "Gomoku 18x18 • connect 5", 12, 0, muted, 0);
   cy_ui += 20;
 
-  // Карточка статуса / результата
+  // Status / Result Card
   let status_h = 54;
   let status_bg = if GameState.state == 2 {
     pack_rgba(252, 232, 184, 255)
@@ -730,32 +730,32 @@ export fn step_ui(
     let icon_y = cy_ui + status_h / 2;
     if GameState.turn == 1 {
       ui_sphere_3d(icon_x, icon_y, 11, 2, 3, 3, black_stone, black_rim, 0);
-      let s1 = if GameState.mode == 0 { "Ваш ход" } else { "Ход чёрных" };
+      let s1 = if GameState.mode == 0 { "Your turn" } else { "Black's turn" };
       ui_text(ix + 42, cy_ui + 11, s1, 14, 1, ink, 0);
-      ui_text(ix + 42, cy_ui + 30, "Чёрный шарик", 11, 0, muted, 0);
+      ui_text(ix + 42, cy_ui + 30, "Black stone", 11, 0, muted, 0);
     } else {
       ui_sphere_3d(icon_x, icon_y, 11, 2, 2, 3, white_stone, white_rim, 0);
-      let s1 = if GameState.mode == 0 { "Ход ИИ..." } else { "Ход белых" };
-      let s2 = if GameState.mode == 0 { "Компьютер думает" } else { "Белый шарик" };
+      let s1 = if GameState.mode == 0 { "AI turn..." } else { "White's turn" };
+      let s2 = if GameState.mode == 0 { "Computer thinking" } else { "White stone" };
       ui_text(ix + 42, cy_ui + 11, s1, 14, 1, ink, 0);
       ui_text(ix + 42, cy_ui + 30, s2, 11, 0, muted, 0);
     }
   } else {
     let win_txt = if GameState.winner == 1 {
-      "Победа чёрных!"
+      "Black wins!"
     } else if GameState.winner == 2 {
-      "Победа белых!"
+      "White wins!"
     } else {
-      "Ничья!"
+      "Draw!"
     };
     let sub_txt = if GameState.winner == 1 && GameState.mode == 0 {
-      "Отличная партия!"
+      "Great match!"
     } else if GameState.winner == 2 && GameState.mode == 0 {
-      "Компьютер победил"
+      "Computer won"
     } else if GameState.winner == 3 {
-      "Поле заполнено"
+      "Board is full"
     } else {
-      "Собрана линия из 5"
+      "Five in a row"
     };
     let wtw = ui_text_width(win_txt, 15, 1);
     let stw = ui_text_width(sub_txt, 11, 0);
@@ -764,7 +764,7 @@ export fn step_ui(
   }
   cy_ui += status_h + 10;
 
-  // Счётчик побед и ходов
+  // Score & Move Counter
   let score_h = 68;
   ui_rect(ix, cy_ui, iw, score_h, 9, 1, 0, inner_bg, inner_brd, 0);
   let col_w = iw / 3;
@@ -772,10 +772,10 @@ export fn step_ui(
   let c1 = ix + col_w + col_w / 2;
   let c2 = ix + col_w * 2 + col_w / 2;
 
-  let l_blk = if GameState.mode == 0 { "Вы" } else { "Чёрн." };
-  let l_wht = if GameState.mode == 0 { "ИИ" } else { "Бел." };
+  let l_blk = if GameState.mode == 0 { "You" } else { "Black" };
+  let l_wht = if GameState.mode == 0 { "AI" } else { "White" };
   ui_text_centered(c0, cy_ui + 7, l_blk, 11, 0, muted, 0);
-  ui_text_centered(c1, cy_ui + 7, "Ничьи", 11, 0, muted, 0);
+  ui_text_centered(c1, cy_ui + 7, "Draws", 11, 0, muted, 0);
   ui_text_centered(c2, cy_ui + 7, l_wht, 11, 0, muted, 0);
 
   ui_int_centered(c0, cy_ui + 22, GameState.wins_black, 18, 1, ink, 0);
@@ -783,21 +783,21 @@ export fn step_ui(
   ui_int_centered(c2, cy_ui + 22, GameState.wins_white, 18, 1, ink, 0);
 
   ui_line(ix + 10, cy_ui + 46, ix + iw - 10, cy_ui + 46, 1, inner_brd, 0);
-  ui_fmt_centered(ix + iw / 2, cy_ui + 51, "Ходов в партии: {GameState.history.len}", 11, 1, ink, 0);
+  ui_fmt_centered(ix + iw / 2, cy_ui + 51, "Moves: {GameState.history.len}", 11, 1, ink, 0);
   cy_ui += score_h + 10;
 
-  // Режим игры
-  ui_text(ix, cy_ui, "Режим игры", 12, 1, muted, 0);
+  // Game Mode
+  ui_text(ix, cy_ui, "Game Mode", 12, 1, muted, 0);
   cy_ui += 17;
   let half_w = (iw - 6) / 2;
-  if wood_btn(ix, cy_ui, half_w, 30, "Против ИИ", 12, if GameState.mode == 0 { 1 } else { 0 }, 0, 0, mx, my, m_clicked) == 1 {
+  if wood_btn(ix, cy_ui, half_w, 30, "vs AI", 12, if GameState.mode == 0 { 1 } else { 0 }, 0, 0, mx, my, m_clicked) == 1 {
     if GameState.mode != 0 {
       GameState.mode = 0;
       GameState.ai_timer = 0;
       if GameState.sound_on == 1 { sfx_click(); }
     }
   }
-  if wood_btn(ix + half_w + 6, cy_ui, iw - half_w - 6, 30, "На двоих", 12, if GameState.mode == 1 { 1 } else { 0 }, 0, 0, mx, my, m_clicked) == 1 {
+  if wood_btn(ix + half_w + 6, cy_ui, iw - half_w - 6, 30, "2 Players", 12, if GameState.mode == 1 { 1 } else { 0 }, 0, 0, mx, my, m_clicked) == 1 {
     if GameState.mode != 1 {
       GameState.mode = 1;
       GameState.ai_timer = 0;
@@ -806,28 +806,28 @@ export fn step_ui(
   }
   cy_ui += 38;
 
-  // Сложность ИИ
-  ui_text(ix, cy_ui, "Сложность ИИ", 12, 1, muted, 0);
+  // AI Difficulty
+  ui_text(ix, cy_ui, "AI Difficulty", 12, 1, muted, 0);
   cy_ui += 17;
   let third_w = (iw - 8) / 3;
   let diff_dis = if GameState.mode == 1 { 1 } else { 0 };
-  if wood_btn(ix, cy_ui, third_w, 28, "Лёгк.", 11, if GameState.difficulty == 0 && diff_dis == 0 { 1 } else { 0 }, diff_dis, 0, mx, my, m_clicked) == 1 {
+  if wood_btn(ix, cy_ui, third_w, 28, "Easy", 11, if GameState.difficulty == 0 && diff_dis == 0 { 1 } else { 0 }, diff_dis, 0, mx, my, m_clicked) == 1 {
     GameState.difficulty = 0;
     if GameState.sound_on == 1 { sfx_click(); }
   }
-  if wood_btn(ix + third_w + 4, cy_ui, third_w, 28, "Сред.", 11, if GameState.difficulty == 1 && diff_dis == 0 { 1 } else { 0 }, diff_dis, 0, mx, my, m_clicked) == 1 {
+  if wood_btn(ix + third_w + 4, cy_ui, third_w, 28, "Med", 11, if GameState.difficulty == 1 && diff_dis == 0 { 1 } else { 0 }, diff_dis, 0, mx, my, m_clicked) == 1 {
     GameState.difficulty = 1;
     if GameState.sound_on == 1 { sfx_click(); }
   }
-  if wood_btn(ix + third_w * 2 + 8, cy_ui, iw - third_w * 2 - 8, 28, "Слож.", 11, if GameState.difficulty == 2 && diff_dis == 0 { 1 } else { 0 }, diff_dis, 0, mx, my, m_clicked) == 1 {
+  if wood_btn(ix + third_w * 2 + 8, cy_ui, iw - third_w * 2 - 8, 28, "Hard", 11, if GameState.difficulty == 2 && diff_dis == 0 { 1 } else { 0 }, diff_dis, 0, mx, my, m_clicked) == 1 {
     GameState.difficulty = 2;
     if GameState.sound_on == 1 { sfx_click(); }
   }
   cy_ui += 38;
 
-  // Кнопки управления
+  // Control Buttons
   let can_undo = if GameState.history.len > 0 { 1 } else { 0 };
-  if wood_btn(ix, cy_ui, iw, 32, "Отменить ход", 13, 0, if can_undo == 0 { 1 } else { 0 }, 0, mx, my, m_clicked) == 1 {
+  if wood_btn(ix, cy_ui, iw, 32, "Undo Move", 13, 0, if can_undo == 0 { 1 } else { 0 }, 0, mx, my, m_clicked) == 1 {
     let mut did = 0;
     if GameState.mode == 1 {
       did = undo_one();
@@ -844,14 +844,14 @@ export fn step_ui(
   }
   cy_ui += 40;
 
-  let new_lbl = if GameState.state == 2 { "Сыграть снова" } else { "Новая игра" };
+  let new_lbl = if GameState.state == 2 { "Play Again" } else { "New Game" };
   if wood_btn(ix, cy_ui, iw, 36, new_lbl, 14, 0, 0, 1, mx, my, m_clicked) == 1 {
     reset_board();
     if GameState.sound_on == 1 { sfx_spawn(); }
   }
   cy_ui += 44;
 
-  let snd_lbl = if GameState.sound_on == 1 { "Звук: Вкл" } else { "Звук: Выкл" };
+  let snd_lbl = if GameState.sound_on == 1 { "Sound: On" } else { "Sound: Off" };
   if wood_btn(ix, cy_ui, iw, 28, snd_lbl, 12, 0, 0, 0, mx, my, m_clicked) == 1 {
     GameState.sound_on = if GameState.sound_on == 1 { 0 } else { 1 };
     if GameState.sound_on == 1 { sfx_click(); }
@@ -860,7 +860,7 @@ export fn step_ui(
   gfx_end_frame()
 }
 
-// ---------- Встроенные юнит-тесты (`infimum test`) ----------
+// ---------- Built-in Unit Tests (`infimum test`) ----------
 
 test "init resets clean 18x18 board" {
   let _ = init_app();
@@ -882,7 +882,7 @@ test "find_win detects horizontal five in a row" {
 
 test "ai blocks opponent four in a row" {
   let _ = init_app();
-  // Чёрные построили открытую четвёрку (8,5)..(8,8), ИИ обязан заблокировать (8,4) или (8,9)
+  // Black built an open four at (8,5)..(8,8); AI must block at (8,4) or (8,9)
   GameState.board[8 * 18 + 5] = 1;
   GameState.board[8 * 18 + 6] = 1;
   GameState.board[8 * 18 + 7] = 1;

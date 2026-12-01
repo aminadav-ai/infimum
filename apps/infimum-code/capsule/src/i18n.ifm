@@ -1,18 +1,15 @@
-// Localization helpers for Infimum Code (0 = English, 1 = Russian, 2 = Chinese).
+// Localization helpers for Infimum Code (0 = English, 1 = Chinese).
 
 use "std/math.ifm";
 use "std/text.ifm";
 use "abi.ifm";
 
 pub fn cur_lang() -[Mem]-> i64 {
-  clamp_i64(StudioMem.lang_id, 0, 2)
+  clamp_i64(StudioMem.lang_id, 0, 1)
 }
 
-pub fn t3(en: str, ru: str, zh: str) -[Mem]-> str {
-  let l = cur_lang();
-  if l == 1 {
-    ru
-  } else if l == 2 {
+pub fn t2(en: str, zh: str) -[Mem]-> str {
+  if cur_lang() == 1 {
     zh
   } else {
     en
@@ -20,15 +17,7 @@ pub fn t3(en: str, ru: str, zh: str) -[Mem]-> str {
 }
 
 pub fn tr_actions_suffix(n: i64) -[Mem]-> str {
-  let l = cur_lang();
-  if l == 1 {
-    let m100 = n % 100;
-    let m10 = n % 10;
-    if m100 >= 11 && m100 <= 14 { " действий" }
-    else if m10 == 1 { " действие" }
-    else if m10 >= 2 && m10 <= 4 { " действия" }
-    else { " действий" }
-  } else if l == 2 {
+  if cur_lang() == 1 {
     " 步操作"
   } else {
     if n == 1 { " action" } else { " actions" }
@@ -36,56 +25,50 @@ pub fn tr_actions_suffix(n: i64) -[Mem]-> str {
 }
 
 pub fn tr_sec_unit() -[Mem]-> str {
-  t3("s", " с", "秒")
+  t2("s", "秒")
 }
 
 pub fn tr_min_unit() -[Mem]-> str {
-  t3("m ", "м ", "分")
+  t2("m ", "分")
 }
 
 pub fn tr_welcome_msg() -[Mem]-> str {
-  t3(
+  t2(
     "Welcome to **Infimum Code v3.1** (`.ifw`)! Click **+** next to PROJECTS on the left to add a workspace folder. The agent and terminal are sandboxed strictly inside the selected folder.",
-    "Добро пожаловать в **Infimum Code v3.1** (`.ifw`)! Нажмите **+** рядом с «ПРОЕКТЫ» слева, чтобы добавить рабочую папку. Агент и терминал изолированы строго внутри выбранной папки.",
     "欢迎使用 **Infimum Code v3.1**（`.ifw`）！点击左侧「项目」旁的 **+** 添加工作区文件夹。智能体和终端严格隔离在所选文件夹内运行。"
   )
 }
 
 pub fn tr_new_dialog_msg() -[Mem]-> str {
-  t3(
+  t2(
     "Started a clean conversation in the active project. Describe your task in any language — the agent sees all project files and saves this chat to history.",
-    "Начат новый чистый диалог в выбранном проекте. Напишите задачу на любом языке — агент видит все файлы и сохранит беседу в общую историю!",
     "已在当前项目中开启全新对话。请用任意语言描述你的任务——智能体可访问项目文件并自动保存历史记录。"
   )
 }
 
 pub fn tr_default_img_prompt() -[Mem]-> str {
-  t3(
+  t2(
     "[Attachment] Please analyze the attached file(s).",
-    "[Вложение] Проанализируй прикреплённые файлы.",
     "[附件] 请分析附加的文件。"
   )
 }
 
 pub fn tr_daemon_offline_msg() -[Mem]-> str {
-  t3(
+  t2(
     "Could not reach local daemon `infimum-agentd`. Launch Infimum Code via the `infimum-code` launcher.",
-    "Не удалось связаться с локальным демоном `infimum-agentd`. Запустите Infimum Code через лаунчер `infimum-code`.",
     "无法连接本地守护进程 `infimum-agentd`。请通过 `infimum-code` 启动器运行 Infimum Code。"
   )
 }
 
 pub fn tr_composer_placeholder(has_img: bool) -[Mem]-> str {
   if has_img {
-    t3(
+    t2(
       "Add a comment for the attached file(s) or press Enter...",
-      "Добавьте комментарий к вложению или нажмите Enter...",
       "为附件添加说明，或按 Enter 发送..."
     )
   } else {
-    t3(
+    t2(
       "Ask anything... (Enter send, Shift+Enter newline, drop/attach files or Ctrl+V image)",
-      "Спросите что угодно... (Enter — отправить, Shift+Enter — перенос, файлы или Ctrl+V скриншот)",
       "输入任何问题...（Enter 发送，Shift+Enter 换行，拖放/附加文件或 Ctrl+V 粘贴图片）"
     )
   }
@@ -93,8 +76,6 @@ pub fn tr_composer_placeholder(has_img: bool) -[Mem]-> str {
 
 pub fn tr_lang_name(lang_id: i64) -> str {
   if lang_id == 1 {
-    "Русский"
-  } else if lang_id == 2 {
     "中文"
   } else {
     "English"

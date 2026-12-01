@@ -1099,7 +1099,7 @@ pub(in crate::agent) fn tool_run_project_command(
                     "killed_by_user": true,
                     "truncated": was_truncated,
                     "output": trunc,
-                    "note": "Команда принудительно прервана пользователем через кнопку прерывания."
+                    "note": "Command was stopped by the user."
                 })
             } else if timed_out {
                 json!({
@@ -1107,7 +1107,7 @@ pub(in crate::agent) fn tool_run_project_command(
                     "timed_out": true,
                     "truncated": was_truncated,
                     "output": trunc,
-                    "note": format!("Команда превысила лимит времени ({timeout_secs} с) и была остановлена.")
+                    "note": format!("Command exceeded the time limit ({timeout_secs} s) and was stopped.")
                 })
             } else {
                 json!({

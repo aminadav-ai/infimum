@@ -163,7 +163,6 @@ pub enum Currency {
     Usd = 1,
     Eur = 2,
     Cny = 3,
-    Rub = 4,
 }
 
 impl core::convert::TryFrom<i32> for Currency {
@@ -175,7 +174,6 @@ impl core::convert::TryFrom<i32> for Currency {
             1 => Ok(Self::Usd),
             2 => Ok(Self::Eur),
             3 => Ok(Self::Cny),
-            4 => Ok(Self::Rub),
             other => Err(other),
         }
     }

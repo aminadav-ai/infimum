@@ -285,7 +285,7 @@ pub fn collect_git_diff_page(
     }
 
     if combined.trim().is_empty() {
-        combined.push_str("(Нет незакоммиченных изменений в git)\n");
+        combined.push_str("(No uncommitted git changes)\n");
     }
 
     let all_lines: Vec<String> = combined.lines().map(|l| l.to_string()).collect();

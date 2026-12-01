@@ -56,7 +56,7 @@ This gives you all of the following immediately (or import individual modules `s
     - Animals (`15..16`): `SFX_LION_ROAR=15`, `SFX_SHEEP_BAA=16`
     - Sci-Fi / Space (`17..18`): `SFX_LASER=17` (crisp sci-fi plasma laser), `SFX_MISSILE=18` (homing missile launch whoosh)
   - **Custom synth:** `sfx_tone(freq_hz, dur_ms, wave)` (`freq_hz` in `60..4000`, `dur_ms` in `10..1500`, `wave`: `0`=sine, `1`=triangle, `2`=square, `3`=glass bell FM).
-- **`std/input.ifm`:** Real-time held-key bitmask (layout-independent physical keys — works even on Russian/Cyrillic keyboard layouts!), FPS mouse look, and canonical `enum KeySpecial`:
+- **`std/input.ifm`:** Real-time held-key bitmask (layout-independent physical keys — works across non-Latin keyboard layouts!), FPS mouse look, and canonical `enum KeySpecial`:
   - Held physical keys: `key_held(bit)`, `keys_held_mask()` with `KEY_W`, `KEY_A`, `KEY_S`, `KEY_D`, `KEY_UP/DOWN/LEFT/RIGHT`, `KEY_Q`, `KEY_E`, `KEY_SPACE`, `KEY_SHIFT`, `KEY_R`, `KEY_Z`, `KEY_Y`, `KEY_F`, `KEY_CTRL`, `KEY_ALT`, `KEY_1..KEY_9`.
   - 360° relative mouse look & pointer lock: `mouse_dx()`, `mouse_dy()`, `pointer_locked()`, `set_pointer_lock(bool)` (`Esc` always unlocks).
   - **Event-driven UI timing:** `host_time_ms()` (monotonic host clock in ms, `SYS_TIME_MS_WORD = 196`), `ui_enable_event_driven()` (opt into 0% idle CPU sleep), and `ui_request_wakeup(delay_ms)` (`SYS_NEXT_WAKEUP_MS_WORD = 197`: `-1`=60 FPS game loop, `0`=sleep until input, `N>0`=wake in `N` ms).

@@ -496,7 +496,7 @@ export fn draw_hud(turn: i64, vel: fixed) -[Mem]-> i64 {
   Game.score = 42;
   Game.speed = vel;
   let w = ui_fmt_width("v={Game.speed} ({vel:.1})", 16, 1);
-  let _ = ui_fmt_centered(320, 40, "Ход {turn + 1} — счёт {Game.score} — v={Game.speed} ({vel:.1})", 16, 1, pack_rgba(255, 255, 255, 255), 0);
+  let _ = ui_fmt_centered(320, 40, "Turn {turn + 1} — score {Game.score} — v={Game.speed} ({vel:.1})", 16, 1, pack_rgba(255, 255, 255, 255), 0);
   w
 }
 "#;

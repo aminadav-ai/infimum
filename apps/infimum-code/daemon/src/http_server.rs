@@ -169,13 +169,13 @@ fn save_env_key_to_dotenv(key_name: &str, raw_val: &str) -> Result<(), String> {
 
 fn test_provider_key_live(prov_idx: usize) -> String {
     let Some(&key_name) = PROVIDER_ENV_KEYS.get(prov_idx) else {
-        return "Ошибка: неизвестный провайдер".to_string();
+        return "Error: unknown provider".to_string();
     };
     let Some(api_key) = load_env_key_host_only(key_name) else {
-        return "Ошибка: ключ не задан".to_string();
+        return "Error: API key is not set".to_string();
     };
     if api_key.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0) {
-        return "Ошибка: некорректные символы в ключе".to_string();
+        return "Error: invalid characters in API key".to_string();
     }
     let esc_key = api_key.replace('\\', "\\\\").replace('"', "\\\"");
     let (url, header_line) = match prov_idx {
@@ -207,7 +207,7 @@ fn test_provider_key_live(prov_idx: usize) -> String {
             "https://api.mistral.ai/v1/models",
             format!("Authorization: Bearer {esc_key}"),
         ),
-        _ => return "Ошибка: неизвестный провайдер".to_string(),
+        _ => return "Error: unknown provider".to_string(),
     };
     // Pass API key strictly via `--config -` (stdin), never in CLI argv / `ps aux`.
     let cfg = format!("url = \"{url}\"\nheader = \"{header_line}\"\n");
@@ -231,7 +231,7 @@ fn test_provider_key_live(prov_idx: usize) -> String {
         .spawn()
     {
         Ok(c) => c,
-        Err(_) => return "Ошибка: не удалось запустить curl".to_string(),
+        Err(_) => return "Error: failed to launch curl".to_string(),
     };
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(cfg.as_bytes());
@@ -240,14 +240,14 @@ fn test_provider_key_live(prov_idx: usize) -> String {
         Ok(o) => {
             let code = String::from_utf8_lossy(&o.stdout).trim().to_string();
             match code.as_str() {
-                "200" => "OK: Ключ работает (HTTP 200)".to_string(),
-                "401" | "403" => format!("Ошибка: неверный ключ (HTTP {code})"),
-                "429" => "Ошибка: лимит/баланс исчерпан (HTTP 429)".to_string(),
-                "" => "Ошибка: нет ответа от сервера".to_string(),
-                other => format!("Ответ сервера: HTTP {other}"),
+                "200" => "OK: API key works (HTTP 200)".to_string(),
+                "401" | "403" => format!("Error: invalid API key (HTTP {code})"),
+                "429" => "Error: rate limit or quota exceeded (HTTP 429)".to_string(),
+                "" => "Error: no response from server".to_string(),
+                other => format!("Server response: HTTP {other}"),
             }
         }
-        Err(_) => "Ошибка: не удалось запустить curl".to_string(),
+        Err(_) => "Error: failed to launch curl".to_string(),
     }
 }
 
@@ -326,7 +326,7 @@ fn pick_directory_dialog(initial: Option<&std::path::Path>) -> Option<PathBuf> {
     cmd.args([
         "--file-selection",
         "--directory",
-        "--title=Выбрать папку проекта для Infimum Code",
+        "--title=Select project folder for Infimum Code",
     ]);
     if let Some(dir) = initial {
         cmd.arg(format!("--filename={}/", dir.display()));
@@ -616,7 +616,7 @@ fn format_ifm_payload(method: &str, path: &str, v: &Value) -> String {
         ("POST", "/keys/test") => v
             .get("message")
             .and_then(|s| s.as_str())
-            .unwrap_or("Ошибка проверки")
+            .unwrap_or("Verification error")
             .to_string(),
         ("POST", "/conversations/new") => v
             .get("header")
@@ -1546,7 +1546,7 @@ pub fn handle_request(
                 agent::diff_view::DiffPage {
                     total_lines: 1,
                     start_line: 0,
-                    lines: vec!["(Нет открытого рабочего проекта)".to_string()],
+                    lines: vec!["(No workspace folder open)".to_string()],
                     truncated: false,
                 }
             };
@@ -1595,7 +1595,7 @@ pub fn handle_request(
                     st.total_tokens = 0;
                     st.status_line.clear();
                     st.reply = format!(
-                        "Домен `{target_host}` ({prov_name}) не разрешён политикой `infimum-agentd`."
+                        "Domain `{target_host}` ({prov_name}) is not allowed by `infimum-agentd` policy."
                     );
                 }
                 return (200, "OK", json!({ "ok": true }));
@@ -1608,7 +1608,7 @@ pub fn handle_request(
                     st.total_tokens = 0;
                     st.status_line.clear();
                     st.reply = format!(
-                        "Ключ `{env_var}` для **{prov_name}** не найден в `~/.env`.\n\nДобавьте строку в `~/.env`:\n`{env_var}=ваш_ключ`\nПолучить ключ: {signup_url}"
+                        "Key `{env_var}` for **{prov_name}** was not found in `~/.env`.\n\nAdd a line to `~/.env`:\n`{env_var}=your_key`\nGet a key: {signup_url}"
                     );
                 }
                 return (200, "OK", json!({ "ok": true }));
@@ -1620,7 +1620,7 @@ pub fn handle_request(
                 st.elapsed_tenths = 0;
                 st.cost_milli_ils = 0;
                 st.total_tokens = 0;
-                st.status_line = format!("Думаю ({model})…");
+                st.status_line = format!("Thinking ({model})…");
                 st.reply.clear();
                 st.timeline = None;
             }

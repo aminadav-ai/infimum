@@ -171,7 +171,7 @@ pub(super) fn native_settings_path() -> Option<PathBuf> {
 pub use crate::bridge_gen::NativeSettings;
 
 /// Detect default UI language from OS locale:
-/// 0 = English, 1 = Russian (ru*), 2 = Chinese (zh*).
+/// 0 = English, 1 = Chinese (zh*).
 pub fn detect_system_lang_id() -> i32 {
     for var in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
         if let Ok(val) = std::env::var(var) {
@@ -179,11 +179,8 @@ pub fn detect_system_lang_id() -> i32 {
             if lower.is_empty() || lower == "c" || lower == "posix" {
                 continue;
             }
-            if lower.starts_with("ru") {
-                return 1;
-            }
             if lower.starts_with("zh") {
-                return 2;
+                return 1;
             }
             return 0;
         }
@@ -197,43 +194,39 @@ fn active_lang_cell() -> &'static AtomicI32 {
         let init = load_native_settings_raw()
             .map(|s| s.lang_id)
             .unwrap_or_else(detect_system_lang_id);
-        AtomicI32::new(init.clamp(0, 2))
+        AtomicI32::new(init.clamp(0, 1))
     })
 }
 
 pub fn current_lang_id() -> i32 {
-    active_lang_cell().load(Ordering::Relaxed).clamp(0, 2)
+    active_lang_cell().load(Ordering::Relaxed).clamp(0, 1)
 }
 
-/// Default display currency matching the UI language (`0=EN -> USD`, `1=RU -> RUB`, `2=ZH -> CNY`).
+/// Default display currency matching the UI language (`0=EN -> USD`, `1=ZH -> CNY`).
 pub fn default_currency_for_lang(lang_id: i32) -> i32 {
     match lang_id {
-        1 => 4, // RUB ₽
-        2 => 3, // CNY ¥
+        1 => 3, // CNY ¥
         _ => 1, // USD $
     }
 }
 
 pub fn localized_new_chat_title(lang_id: i32) -> &'static str {
     match lang_id {
-        1 => "Новый диалог",
-        2 => "新对话",
+        1 => "新对话",
         _ => "New Chat",
     }
 }
 
 pub fn localized_default_attach_prompt(lang_id: i32) -> &'static str {
     match lang_id {
-        1 => "Проанализируй прикреплённые файлы.",
-        2 => "请分析附加的文件。",
+        1 => "请分析附加的文件。",
         _ => "Analyze the attached file(s).",
     }
 }
 
 pub fn localized_no_workspace_reply(lang_id: i32) -> &'static str {
     match lang_id {
-        1 => "Рабочая папка не выбрана или не добавлена в белый список.\nНажмите **+** рядом с «ПРОЕКТЫ» слева, чтобы выбрать папку — агент имеет доступ строго внутри неё.",
-        2 => "未选择工作区文件夹或该文件夹不在白名单中。\n点击左侧「项目」旁的 **+** 添加文件夹——智能体严格在所选文件夹沙盒内运行。",
+        1 => "未选择工作区文件夹或该文件夹不在白名单中。\n点击左侧「项目」旁的 **+** 添加文件夹——智能体严格在所选文件夹沙盒内运行。",
         _ => "No workspace folder is selected or whitelisted.\nClick **+** next to PROJECTS on the left to add a folder — the agent is sandboxed strictly inside it.",
     }
 }
@@ -347,12 +340,12 @@ fn load_native_settings_raw() -> Option<NativeSettings> {
 
 pub fn load_native_settings() -> Option<NativeSettings> {
     let s = load_native_settings_raw()?;
-    active_lang_cell().store(s.lang_id.clamp(0, 2), Ordering::Relaxed);
+    active_lang_cell().store(s.lang_id.clamp(0, 1), Ordering::Relaxed);
     Some(s)
 }
 
 pub fn save_native_settings(s: NativeSettings) -> bool {
-    active_lang_cell().store(s.lang_id.clamp(0, 2), Ordering::Relaxed);
+    active_lang_cell().store(s.lang_id.clamp(0, 1), Ordering::Relaxed);
     let Some(p) = native_settings_path() else {
         return false;
     };
@@ -373,10 +366,8 @@ pub fn active_conv_header() -> String {
         };
         let t = g.title.trim();
         let is_default_title = t.is_empty()
-            || t == "Новый диалог"
             || t == "New Chat"
-            || t == "新对话"
-            || t == "Автономный диалог Gemini 4";
+            || t == "新对话";
         let title = if is_default_title {
             localized_new_chat_title(lang)
         } else {
@@ -433,7 +424,7 @@ pub fn list_saved_conversations() -> (Vec<PathBuf>, Vec<String>) {
                 .and_then(|x| x.as_str())
                 .unwrap_or("studio")
                 .replace(['\t', '\n', '\r'], " ");
-            let title = v.get("title").and_then(|x| x.as_str()).unwrap_or("Диалог");
+            let title = v.get("title").and_then(|x| x.as_str()).unwrap_or("Chat");
             let clean_title: String = title
                 .replace(['\t', '\n', '\r'], " ")
                 .chars()
@@ -471,7 +462,7 @@ pub fn load_conversation_from_path(path: &Path) -> Option<Vec<LoadedConvEntry>> 
     let title = v
         .get("title")
         .and_then(|x| x.as_str())
-        .unwrap_or("Диалог")
+        .unwrap_or("Chat")
         .to_string();
     let imported_plan = v
         .get("imported_plan")
@@ -521,8 +512,7 @@ pub fn load_conversation_from_path(path: &Path) -> Option<Vec<LoadedConvEntry>> 
                 txt.to_string()
             } else if txt.is_empty() {
                 match current_lang_id() {
-                    1 => format!("[Прикреплено файлов: {}]", imgs.len()),
-                    2 => format!("[已附加文件: {}]", imgs.len()),
+                    1 => format!("[已附加文件: {}]", imgs.len()),
                     _ => format!("[Attached files: {}]", imgs.len()),
                 }
             } else {
@@ -596,7 +586,7 @@ pub fn save_active_conversation() {
             .iter()
             .find(|m| m.role == "user")
             .map(|m| m.content.replace('\n', " ").chars().take(48).collect::<String>())
-            .unwrap_or_else(|| "Диалог".to_string())
+            .unwrap_or_else(|| "Chat".to_string())
     } else {
         snapshot.title.clone()
     };
@@ -713,9 +703,9 @@ pub fn list_antigravity_sessions() -> (Vec<PathBuf>, Vec<String>) {
                     }
                 }
             }
-            let badge = if has_plan { " [План]" } else { "" };
+            let badge = if has_plan { " [Plan]" } else { "" };
             let label = if preview.is_empty() {
-                format!("#{id_short} ({msg_cnt} ш.){badge}")
+                format!("#{id_short} ({msg_cnt} msgs){badge}")
             } else {
                 format!("#{id_short} {preview}{badge}")
             };
@@ -766,7 +756,7 @@ pub fn import_antigravity_session_dir(dir_p: &Path) -> Vec<(i32, String)> {
             conv_msgs.push(ConvMessage {
                 role: if is_user { "user" } else { "assistant" }.to_string(),
                 content: content.clone(),
-                meta: Some("История Antigravity".to_string()),
+                meta: Some("Antigravity History".to_string()),
                 images: Vec::new(),
                 timeline: None,
             });
@@ -776,14 +766,14 @@ pub fn import_antigravity_session_dir(dir_p: &Path) -> Vec<(i32, String)> {
 
     if conv_msgs.is_empty() && (!plan_md.trim().is_empty() || !task_md.trim().is_empty()) {
         let summary = if !plan_md.trim().is_empty() {
-            format!("Импортирован план Antigravity (#{}):\n\n{}", &dir_name[..dir_name.len().min(8)], plan_md.trim())
+            format!("Imported Antigravity plan (#{}):\n\n{}", &dir_name[..dir_name.len().min(8)], plan_md.trim())
         } else {
-            format!("Импортирован список задач Antigravity (#{}):\n\n{}", &dir_name[..dir_name.len().min(8)], task_md.trim())
+            format!("Imported Antigravity task list (#{}):\n\n{}", &dir_name[..dir_name.len().min(8)], task_md.trim())
         };
         conv_msgs.push(ConvMessage {
             role: "assistant".to_string(),
             content: summary.clone(),
-            meta: Some("История Antigravity".to_string()),
+            meta: Some("Antigravity History".to_string()),
             images: Vec::new(),
             timeline: None,
         });

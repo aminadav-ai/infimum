@@ -127,7 +127,7 @@ pub(super) fn timeline_push_thought(raw_thought: &str) {
                 status: STEP_STATUS_DONE,
                 kind: STEP_KIND_THINK,
                 dur_tenths: 0,
-                title: format!("Мысли модели (шаг {round})"),
+                title: format!("Model thoughts (step {round})"),
                 detail: String::new(),
                 output_tail: body,
                 started_at: None,
