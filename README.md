@@ -1,5 +1,7 @@
 # Infimum
 
+**English | [简体中文](README.zh-CN.md)**
+
 **Formally Verified WebAssembly Capsules for Safe AI Agents, FinTech & Zero-Trust Business Rules**
 
 [![Infimum CI](https://github.com/aminadav-ai/infimum/actions/workflows/ci.yml/badge.svg)](https://github.com/aminadav-ai/infimum/actions/workflows/ci.yml)
