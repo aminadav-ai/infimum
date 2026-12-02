@@ -168,6 +168,7 @@ APACHE_ALLOWED_EXACT = {
 }
 DOC_MENTION_ALLOWED = {
     "README.md",
+    "README.zh-CN.md",
     "LICENSE",
     "CONTRIBUTING.md",
     "crates/infimum-lang/README.md",
